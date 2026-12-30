@@ -72,10 +72,9 @@ jobs:
           godot --path . --check-only --script Main.gd > check_log.txt 2>&1 || true
           cat check_log.txt
           python3 - << 'EOF'
-          import re, sys
+          import sys
           with open("check_log.txt") as f:
               log = f.read()
-          errors = re.findall(r"(SCRIPT ERROR:.*|Parse Error:.*|At: res://[^\n]+)", log)
           if "SCRIPT ERROR:" in log or "Parse Error:" in log:
               print("\n================ DETAIL ERROR KODE ================")
               for line in log.splitlines():
