@@ -11,7 +11,8 @@ var world_env: WorldEnvironment
 
 var plots = []
 var crows = []
-var floating_texts = []
+var clouds = []
+var hit_sparks = []
 
 var yaw = 0.0
 var pitch = 0.0
@@ -41,7 +42,7 @@ var is_reloading = false
 var spawn_timer = 2.0
 var gun_recoil = 0.0
 var flash_timer = 0.0
-var day_time = 0.25
+var day_time = 0.15
 var game_over = false
 
 var lbl_status: Label
@@ -76,6 +77,7 @@ func _ready():
 	_setup_audio()
 	_setup_environment()
 	_setup_world()
+	_setup_scenery()
 	_setup_player()
 	_setup_ui()
 
@@ -98,20 +100,29 @@ func _setup_audio():
 func _setup_environment():
 	world_env = WorldEnvironment.new()
 	var env = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.45, 0.78, 0.98)
-	env.ambient_light_color = Color(0.75, 0.78, 0.82)
-	env.ambient_light_energy = 0.7
+	var sky = ProceduralSky.new()
+	sky.sky_top_color = Color(0.18, 0.56, 0.95)
+	sky.sky_horizon_color = Color(0.72, 0.89, 0.98)
+	sky.ground_bottom_color = Color(0.20, 0.45, 0.18)
+	sky.ground_horizon_color = Color(0.55, 0.78, 0.55)
+	sky.sun_color = Color(1.0, 0.96, 0.82)
+	sky.sun_latitude = 38.0
+	sky.sun_longitude = 35.0
+	env.background_mode = Environment.BG_SKY
+	env.background_sky = sky
+	env.ambient_light_color = Color(0.85, 0.88, 0.92)
+	env.ambient_light_energy = 0.85
 	env.fog_enabled = true
-	env.fog_color = Color(0.62, 0.84, 0.98)
-	env.fog_depth_begin = 22.0
-	env.fog_depth_end = 58.0
+	env.fog_color = Color(0.72, 0.89, 0.98)
+	env.fog_depth_begin = 30.0
+	env.fog_depth_end = 85.0
 	world_env.environment = env
 	root_node.add_child(world_env)
 
 	sun_light = DirectionalLight.new()
-	sun_light.rotation_degrees = Vector3(-55, 35, 0)
-	sun_light.light_energy = 1.1
+	sun_light.rotation_degrees = Vector3(-52, 35, 0)
+	sun_light.light_color = Color(1.0, 0.97, 0.90)
+	sun_light.light_energy = 1.15
 	sun_light.shadow_enabled = false
 	root_node.add_child(sun_light)
 
@@ -125,30 +136,54 @@ func _add_glb(packed, parent, pos, rot_deg = Vector3.ZERO, scl = Vector3.ONE):
 	parent.add_child(inst)
 	return inst
 
+func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
+	var mi = MeshInstance.new()
+	var cm = CubeMesh.new()
+	cm.size = sz
+	mi.mesh = cm
+	var mat = SpatialMaterial.new()
+	mat.albedo_color = col
+	mi.material_override = mat
+	mi.translation = pos
+	mi.rotation_degrees = rot_deg
+	root_node.add_child(mi)
+	return mi
+
 func _setup_world():
 	var ground = MeshInstance.new()
 	var pm = PlaneMesh.new()
-	pm.size = Vector2(70, 70)
+	pm.size = Vector2(180, 180)
 	ground.mesh = pm
 	var mat = SpatialMaterial.new()
-	mat.albedo_color = Color(0.25, 0.60, 0.23)
+	mat.albedo_color = Color(0.28, 0.66, 0.24)
 	ground.material_override = mat
 	root_node.add_child(ground)
 
+	var inner_yard = MeshInstance.new()
+	var iy_pm = PlaneMesh.new()
+	iy_pm.size = Vector2(30, 26)
+	inner_yard.mesh = iy_pm
+	var iy_mat = SpatialMaterial.new()
+	iy_mat.albedo_color = Color(0.33, 0.71, 0.27)
+	inner_yard.material_override = iy_mat
+	inner_yard.translation = Vector3(0, 0.005, -0.5)
+	root_node.add_child(inner_yard)
+
 	var path_mesh = MeshInstance.new()
 	var path_pm = PlaneMesh.new()
-	path_pm.size = Vector2(4.0, 26.0)
+	path_pm.size = Vector2(3.6, 28.0)
 	path_mesh.mesh = path_pm
 	var path_mat = SpatialMaterial.new()
-	path_mat.albedo_color = Color(0.55, 0.45, 0.30)
+	path_mat.albedo_color = Color(0.66, 0.54, 0.36)
 	path_mesh.material_override = path_mat
-	path_mesh.translation = Vector3(0, 0.01, -4.0)
+	path_mesh.translation = Vector3(0, 0.012, -3.5)
 	root_node.add_child(path_mesh)
 
-	_add_glb(res_barn, root_node, Vector3(0, 0, -18), Vector3(0, 0, 0), Vector3(1.6, 1.6, 1.6))
+	_add_glb(res_barn, root_node, Vector3(0, 0, -18.5), Vector3(0, 0, 0), Vector3(1.8, 1.8, 1.8))
 
 	for i in range(-5, 6):
-		_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, -13.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
+		if abs(i) > 0:
+			_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, -13.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
 		_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, 12.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
 
 	for j in range(-4, 5):
@@ -163,7 +198,9 @@ func _setup_world():
 
 	for r in range(2):
 		for c in range(3):
-			var p_pos = Vector3((c - 1) * 3.6, 0.05, -3.2 - r * 3.6)
+			var p_pos = Vector3((c - 1) * 4.2, 0.05, -3.2 - r * 3.8)
+			if c == 1:
+				p_pos.x = 3.2 if r == 0 else -3.2
 
 			var rim = MeshInstance.new()
 			var r_cm = CubeMesh.new()
@@ -201,15 +238,80 @@ func _setup_world():
 	aim_marker.visible = false
 	root_node.add_child(aim_marker)
 
+func _spawn_tree(pos: Vector3, scale_h: float):
+	var trunk_h = 2.2 * scale_h
+	_make_box_mesh(pos + Vector3(0, trunk_h * 0.5, 0), Vector3(0.55, trunk_h, 0.55), Color(0.42, 0.26, 0.14))
+	_make_box_mesh(pos + Vector3(0, trunk_h + 1.1 * scale_h, 0), Vector3(2.8 * scale_h, 2.2 * scale_h, 2.8 * scale_h), Color(0.16, 0.52, 0.18))
+	_make_box_mesh(pos + Vector3(0, trunk_h + 2.4 * scale_h, 0), Vector3(1.9 * scale_h, 1.5 * scale_h, 1.9 * scale_h), Color(0.22, 0.62, 0.22))
+
+func _setup_scenery():
+	var hill_cols = [
+		Color(0.22, 0.56, 0.22),
+		Color(0.26, 0.60, 0.24),
+		Color(0.19, 0.49, 0.20)
+	]
+	for i in range(18):
+		var ang = (float(i) / 18.0) * PI * 2.0
+		var dist = rand_range(44.0, 58.0)
+		var hx = cos(ang) * dist
+		var hz = sin(ang) * dist
+		var hw = rand_range(16.0, 26.0)
+		var hh = rand_range(7.0, 15.0)
+		_make_box_mesh(Vector3(hx, hh * 0.45, hz), Vector3(hw, hh, hw), hill_cols[i % 3], Vector3(0, rand_range(0, 45), 0))
+
+	var tree_spots = [
+		Vector3(-19, 0, -16), Vector3(19, 0, -16), Vector3(-21, 0, -5), Vector3(21, 0, -4),
+		Vector3(-20, 0, 7), Vector3(20, 0, 8), Vector3(-14, 0, -22), Vector3(14, 0, -22),
+		Vector3(-25, 0, -12), Vector3(25, 0, -11), Vector3(-18, 0, 16), Vector3(18, 0, 16),
+		Vector3(-8, 0, 18), Vector3(9, 0, 18), Vector3(-26, 0, 2), Vector3(26, 0, 3)
+	]
+	for t_pos in tree_spots:
+		_spawn_tree(t_pos, rand_range(0.85, 1.35))
+
+	for b in range(14):
+		var bx = rand_range(-24.0, 24.0)
+		var bz = rand_range(-22.0, 16.0)
+		if abs(bx) < 15.5 and abs(bz) < 13.5:
+			continue
+		_make_box_mesh(Vector3(bx, 0.45, bz), Vector3(1.4, 0.9, 1.3), Color(0.20, 0.58, 0.20))
+
+	_make_box_mesh(Vector3(-9.5, 0.55, -10.5), Vector3(1.5, 1.1, 1.1), Color(0.88, 0.76, 0.25))
+	_make_box_mesh(Vector3(-8.0, 0.45, -10.8), Vector3(1.2, 0.9, 1.0), Color(0.84, 0.72, 0.22))
+	_make_box_mesh(Vector3(9.5, 0.55, -10.5), Vector3(1.4, 1.1, 1.2), Color(0.86, 0.74, 0.24))
+
+	var cloud_mat = SpatialMaterial.new()
+	cloud_mat.flags_unshaded = true
+	cloud_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.92)
+	for c in range(10):
+		var c_node = Spatial.new()
+		c_node.translation = Vector3(rand_range(-55.0, 55.0), rand_range(22.0, 30.0), rand_range(-55.0, 35.0))
+		root_node.add_child(c_node)
+
+		var main_puff = MeshInstance.new()
+		var m_cm = CubeMesh.new()
+		m_cm.size = Vector3(rand_range(8.0, 14.0), 1.8, rand_range(5.0, 8.0))
+		main_puff.mesh = m_cm
+		main_puff.material_override = cloud_mat
+		c_node.add_child(main_puff)
+
+		var top_puff = MeshInstance.new()
+		var t_cm = CubeMesh.new()
+		t_cm.size = Vector3(m_cm.size.x * 0.6, 1.5, m_cm.size.z * 0.7)
+		top_puff.mesh = t_cm
+		top_puff.material_override = cloud_mat
+		top_puff.translation = Vector3(0.8, 1.2, 0)
+		c_node.add_child(top_puff)
+
+		clouds.append({"node": c_node, "speed": rand_range(0.6, 1.3)})
 func _setup_player():
 	player = Spatial.new()
-	player.translation = Vector3(0, 1.65, 4.5)
+	player.translation = Vector3(0, 1.65, 5.5)
 	root_node.add_child(player)
 
 	cam = Camera.new()
 	cam.fov = 70.0
 	cam.near = 0.1
-	cam.far = 65.0
+	cam.far = 95.0
 	cam.current = true
 	player.add_child(cam)
 
@@ -323,6 +425,7 @@ func _setup_ui():
 	_make_touch_box(cl, rect_reload, Color(0.75, 0.52, 0.15, 0.82), "RELOAD")
 	lbl_seed = _make_touch_box(cl, rect_seed, Color(0.2, 0.25, 0.35, 0.82), "BIBIT: WORTEL")
 	lbl_upgrade = _make_touch_box(cl, rect_upgrade, Color(0.35, 0.22, 0.55, 0.82), "PUPUK (40 Koin)")
+
 func _input(event):
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -392,6 +495,21 @@ func _start_reload():
 	reload_timer = 1.15
 	sfx_plant.play()
 
+func _spawn_hit_spark(pos: Vector3):
+	for s in range(5):
+		var sp = MeshInstance.new()
+		var cm = CubeMesh.new()
+		cm.size = Vector3(0.14, 0.14, 0.14)
+		sp.mesh = cm
+		var mat = SpatialMaterial.new()
+		mat.flags_unshaded = true
+		mat.albedo_color = Color(0.15, 0.15, 0.18) if s % 2 == 0 else Color(1.0, 0.85, 0.2)
+		sp.material_override = mat
+		sp.translation = pos
+		root_node.add_child(sp)
+		var v = Vector3(rand_range(-3.0, 3.0), rand_range(1.5, 4.0), rand_range(-3.0, 3.0))
+		hit_sparks.append({"node": sp, "vel": v, "life": 0.45})
+
 func _on_shoot():
 	if game_over:
 		get_tree().reload_current_scene()
@@ -425,6 +543,8 @@ func _on_shoot():
 
 	if best_idx != -1:
 		sfx_hit.play()
+		var hit_pos = crows[best_idx].node.global_transform.origin
+		_spawn_hit_spark(hit_pos)
 		crows[best_idx].hp -= gun_damage
 		if crows[best_idx].hp <= 0:
 			crows[best_idx].node.queue_free()
@@ -481,8 +601,8 @@ func _on_farm_action():
 		sfx_plant.play()
 
 func _spawn_crow():
-	var side = -14.5 if randf() < 0.5 else 14.5
-	var pos = Vector3(side, rand_range(2.2, 4.6), rand_range(-10.5, 2.0))
+	var side = -15.5 if randf() < 0.5 else 15.5
+	var pos = Vector3(side, rand_range(2.3, 4.8), rand_range(-11.0, 2.5))
 	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(0.06, 0.06, 0.06))
 	if c_node:
 		var crow_hp = 1 if wave_num < 3 else 2
@@ -494,15 +614,20 @@ func _spawn_crow():
 			"speed": crow_spd
 		})
 
-func _update_day_cycle(delta):
-	day_time = fmod(day_time + delta * 0.015, 1.0)
-	var sun_factor = 0.65 + 0.35 * sin(day_time * PI * 2.0)
-	if sun_light:
-		sun_light.light_energy = 0.75 + 0.45 * sun_factor
-	if world_env and world_env.environment:
-		var sky_col = Color(0.45 * sun_factor, 0.78 * sun_factor, 0.98 * sun_factor)
-		world_env.environment.background_color = sky_col
-		world_env.environment.fog_color = sky_col
+func _update_scenery_motion(delta):
+	for cld in clouds:
+		cld.node.translation.x += cld.speed * delta
+		if cld.node.translation.x > 65.0:
+			cld.node.translation.x = -65.0
+
+	for i in range(hit_sparks.size() - 1, -1, -1):
+		var sp = hit_sparks[i]
+		sp.life -= delta
+		sp.vel.y -= 9.8 * delta
+		sp.node.translation += sp.vel * delta
+		if sp.life <= 0.0:
+			sp.node.queue_free()
+			hit_sparks.remove(i)
 
 func _update_player_movement(delta):
 	player.rotation.y = yaw
@@ -510,8 +635,8 @@ func _update_player_movement(delta):
 	var forward = -player.global_transform.basis.z
 	var right = player.global_transform.basis.x
 	var vel = (forward * -move_vec.y + right * move_vec.x) * 6.2
-	player.translation.x = clamp(player.translation.x + vel.x * delta, -12.0, 12.0)
-	player.translation.z = clamp(player.translation.z + vel.z * delta, -11.0, 11.0)
+	player.translation.x = clamp(player.translation.x + vel.x * delta, -12.5, 12.5)
+	player.translation.z = clamp(player.translation.z + vel.z * delta, -11.5, 10.5)
 
 	if joy_knob_rect:
 		joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
@@ -565,13 +690,14 @@ func _update_crows(delta):
 
 	for i in range(crows.size() - 1, -1, -1):
 		var c = crows[i]
-		c.phase += delta * 6.5
+		c.phase += delta * 7.5
 		var target = Vector3(0, 0.75, -5.0)
 		var dir = (target - c.node.translation).normalized()
 		c.node.translation += dir * c.speed * delta
-		c.node.translation.y += sin(c.phase) * 0.75 * delta
+		c.node.translation.y += sin(c.phase) * 0.8 * delta
 		c.node.look_at(target, Vector3.UP)
 		c.node.rotate_object_local(Vector3.UP, PI)
+		c.node.rotate_object_local(Vector3.FORWARD, sin(c.phase) * 0.25)
 		if c.node.translation.distance_to(target) < 1.3:
 			farm_hp -= 10
 			c.node.queue_free()
@@ -592,7 +718,7 @@ func _process(delta):
 			is_reloading = false
 			ammo = max_ammo
 
-	_update_day_cycle(delta)
+	_update_scenery_motion(delta)
 	_update_player_movement(delta)
 	_update_crops(delta)
 	_update_crows(delta)
