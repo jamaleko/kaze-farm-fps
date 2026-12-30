@@ -34,9 +34,12 @@ var crows_killed_in_wave = 0
 var crows_per_wave = 6
 
 var is_night = true
-var phase_timer = 45.0
-const NIGHT_DURATION = 45.0
-const DAY_DURATION = 50.0
+var phase_timer = 150.0
+const NIGHT_DURATION = 150.0
+const DAY_DURATION = 180.0
+var turret_count = 0
+var turret_timer = 0.0
+var turret_nodes = []
 
 var selected_seed = 0
 var grow_speed_mult = 1.0
@@ -289,6 +292,16 @@ func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZER
 	mi.rotation_degrees = rot_deg
 	root_node.add_child(mi)
 	return mi
+func _make_double_sided(node: Node):
+	if node is MeshInstance and node.mesh != null:
+		for s in range(node.mesh.get_surface_count()):
+			var mat = node.get_active_material(s)
+			if mat is SpatialMaterial:
+				var dup = mat.duplicate()
+				dup.params_cull_mode = SpatialMaterial.CULL_DISABLED
+				node.set_surface_material(s, dup)
+	for child in node.get_children():
+		_make_double_sided(child)
 
 func _setup_world():
 	var ground = MeshInstance.new()
@@ -321,8 +334,12 @@ func _setup_world():
 		else:
 			barn.scale = Vector3(6.0, 6.0, 6.0)
 			barn.translation.y = 3.2
+		_make_double_sided(barn)
 
-	_make_box_mesh(Vector3(0, 0.02, -21.0), Vector3(8.5, 0.04, 8.5), Color(0.45, 0.32, 0.20))
+	# Lantai panggung dalam Barn & Tangga masuk
+	_make_box_mesh(Vector3(0, 0.55, -21.0), Vector3(8.6, 1.1, 8.6), Color(0.45, 0.30, 0.18))
+	_make_box_mesh(Vector3(0, 0.25, -16.2), Vector3(3.6, 0.5, 1.2), Color(0.50, 0.34, 0.20))
+	_make_box_mesh(Vector3(0, 0.50, -17.1), Vector3(3.6, 0.5, 1.2), Color(0.52, 0.36, 0.22))
 
 	for i in range(-5, 6):
 		if abs(i) > 1:
@@ -784,11 +801,18 @@ func _process(delta):
 	var right = player.global_transform.basis.x
 	var vel = (forward * -move_vec.y + right * move_vec.x) * 6.2
 	player.translation.x = clamp(player.translation.x + vel.x * delta, -12.5, 12.5)
-	var min_z = -23.0 if abs(player.translation.x) < 3.5 else -11.5
+	var min_z = -23.5 if abs(player.translation.x) < 3.6 else -11.5
 	player.translation.z = clamp(player.translation.z + vel.z * delta, min_z, 10.5)
+
+	# Ketinggian karakter menanjak halus saat naik tangga masuk ke dalam Barn
+	var target_eye_y = 1.65
+	if abs(player.translation.x) < 3.8 and player.translation.z < -15.6:
+		var climb = clamp((-15.6 - player.translation.z) / 2.0, 0.0, 1.0)
+		target_eye_y = 1.65 + climb * 1.10
+	player.translation.y = lerp(player.translation.y, target_eye_y, delta * 10.0)
 	joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
 
-	var in_barn = (player.translation.z < -17.5 and abs(player.translation.x) < 3.5)
+	var in_barn = (player.translation.z < -17.5 and abs(player.translation.x) < 3.6)
 	if in_barn:
 		barn_heal_cd -= delta
 		if barn_heal_cd <= 0.0 and farm_hp < max_farm_hp:
