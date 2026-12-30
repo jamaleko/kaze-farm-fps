@@ -1,0 +1,104 @@
+name: Build Kaze Farm FPS APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '11'
+
+      - name: Generate Icon & WAV Audio
+        run: |
+          python3 - << 'EOF'
+          import zlib, struct, wave, math, random
+
+          w, h = 128, 128
+          raw = bytearray()
+          for y in range(h):
+              raw.append(0)
+              for x in range(w):
+                  if 30 < x < 98 and 30 < y < 98:
+                      raw.extend([230, 110, 30, 255])
+                  else:
+                      raw.extend([65, 165, 65, 255])
+          def png_chunk(tag, data):
+              return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+          ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+          png = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", zlib.compress(bytes(raw))) + png_chunk(b"IEND", b"")
+          with open("icon.png", "wb") as f:
+              f.write(png)
+
+          def save_wav(filename, samples):
+              with wave.open(filename, "w") as wf:
+                  wf.setnchannels(1)
+                  wf.setsampwidth(2)
+                  wf.setframerate(22050)
+                  data = b"".join(struct.pack("<h", max(-32767, min(32767, int(s * 32767)))) for s in samples)
+                  wf.writeframes(data)
+
+          save_wav("shoot.wav", [random.uniform(-1, 1) * math.exp(-i / 1800.0) for i in range(4500)])
+          save_wav("crow_hit.wav", [math.sin(2 * math.pi * (600 - i * 0.08) * i / 22050.0) * math.exp(-i / 1500.0) for i in range(3500)])
+          save_wav("plant.wav", [math.sin(2 * math.pi * (350 + i * 0.12) * i / 22050.0) * math.exp(-i / 1500.0) for i in range(3000)])
+          EOF
+
+      - name: Download Godot 3.5.3 & Export Templates
+        run: |
+          wget -q https://github.com
+          unzip -q Godot_v3.5.3-stable_linux_headless.64.zip
+          mv Godot_v3.5.3-stable_linux_headless.64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+
+          mkdir -p ~/.local/share/godot/templates/3.5.3.stable
+          wget -q https://github.com
+          unzip -q Godot_v3.5.3-stable_export_templates.tpz
+          mv templates/* ~/.local/share/godot/templates/3.5.3.stable/
+
+      - name: Setup Debug Keystore
+        run: |
+          mkdir -p ~/.android
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore ~/.android/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999
+
+      - name: Check GDScript Syntax & Line Numbers
+        run: |
+          godot --path . --check-only --script Main.gd > check_log.txt 2>&1 || true
+          cat check_log.txt
+          python3 - << 'EOF'
+          import re, sys
+          with open("check_log.txt") as f:
+              log = f.read()
+          errors = re.findall(r"(SCRIPT ERROR:.*|Parse Error:.*|At: res://[^\n]+)", log)
+          if "SCRIPT ERROR:" in log or "Parse Error:" in log:
+              print("\n================ DETAIL ERROR KODE ================")
+              for line in log.splitlines():
+                  if any(k in line for k in ["SCRIPT ERROR:", "Parse Error:", "At: res://"]):
+                      print(">>", line)
+              print("===================================================\n")
+              sys.exit(1)
+          print("Cek sintaks Main.gd bersih (0 error).")
+          EOF
+
+      - name: Import GLB Assets & Export APK
+        run: |
+          mkdir -p build
+          godot --path . --import --quit > import_log.txt 2>&1 || true
+          cat import_log.txt
+          if grep -E "SCRIPT ERROR:|Parse Error:" import_log.txt; then
+            echo "Ditemukan error saat import! Periksa nomor baris di atas."
+            exit 1
+          fi
+          godot --path . --export-debug "Android" build/KazeFarmFPS.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KazeFarmFPS-APK
+          path: build/KazeFarmFPS.apk
