@@ -51,6 +51,7 @@ var reload_timer = 0.0
 var is_reloading = false
 var shoot_cooldown = 0.0
 var action_cooldown = 0.0
+var ui_cooldown = 0.0
 
 var spawn_timer = 2.0
 var gun_recoil = 0.0
@@ -293,30 +294,24 @@ func _find_first_mesh(node: Node) -> MeshInstance:
 			return found as MeshInstance
 	return null
 
-func _make_double_sided(node: Node):
+func _setup_barn_materials(node: Node):
 	if node is MeshInstance and node.mesh != null:
 		for s in range(node.mesh.get_surface_count()):
 			var mat = node.get_active_material(s)
 			if mat is SpatialMaterial:
 				var dup = mat.duplicate()
-				dup.params_cull_mode = SpatialMaterial.CULL_DISABLED
+				var mname = dup.resource_name.to_lower()
+				var col = dup.albedo_color
+				var is_dark = (col.r < 0.24 and col.g < 0.24 and col.b < 0.24)
+				if "door" in mname or "window" in mname or "glass" in mname or "black" in mname or is_dark:
+					dup.flags_transparent = true
+					dup.albedo_color = Color(0, 0, 0, 0)
+					dup.params_cull_mode = SpatialMaterial.CULL_FRONT
+				else:
+					dup.params_cull_mode = SpatialMaterial.CULL_DISABLED
 				node.set_surface_material(s, dup)
 	for child in node.get_children():
-		_make_double_sided(child)
-
-func _clean_barn_interior(node: Node):
-	var low_name = node.name.to_lower()
-	if "door" in low_name or "window" in low_name or "glass" in low_name or "plane" in low_name:
-		node.queue_free()
-		return
-	if node is MeshInstance and node.mesh != null:
-		var aabb = node.mesh.get_aabb()
-		var sz = aabb.size
-		if sz.x > 0.4 and sz.y > 0.4 and sz.z > 0.05 and sz.z < 0.8 and sz.x < 3.2 and sz.y < 3.2:
-			node.queue_free()
-			return
-	for child in node.get_children():
-		_clean_barn_interior(child)
+		_setup_barn_materials(child)
 
 func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
 	var mi = MeshInstance.new()
@@ -362,8 +357,7 @@ func _setup_world():
 		else:
 			barn.scale = Vector3(6.2, 6.2, 6.2)
 			barn.translation.y = 2.35
-		_clean_barn_interior(barn)
-		_make_double_sided(barn)
+		_setup_barn_materials(barn)
 
 	var barn_lamp = OmniLight.new()
 	barn_lamp.translation = Vector3(0, 2.8, -21.0)
@@ -637,6 +631,8 @@ func _on_quit_game():
 func _input(event):
 	if game_state != "PLAYING" and game_state != "GAMEOVER":
 		return
+	if event is InputEventMouseButton:
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var p = event.position
@@ -650,13 +646,19 @@ func _input(event):
 				_start_reload()
 				return
 			if rect_seed.has_point(p):
-				_on_switch_seed()
+				if ui_cooldown <= 0.0:
+					ui_cooldown = 0.28
+					_on_switch_seed()
 				return
 			if rect_upgrade.has_point(p):
-				_on_buy_upgrade()
+				if ui_cooldown <= 0.0:
+					ui_cooldown = 0.28
+					_on_buy_upgrade()
 				return
 			if rect_turret.has_point(p):
-				_on_buy_turret()
+				if ui_cooldown <= 0.0:
+					ui_cooldown = 0.28
+					_on_buy_turret()
 				return
 
 			if p.x < 250 and joy_touch_idx == -1:
@@ -907,7 +909,8 @@ func _process(delta):
 		shoot_cooldown -= delta
 	if action_cooldown > 0.0:
 		action_cooldown -= delta
-
+	if ui_cooldown > 0.0:
+		ui_cooldown -= delta
 
 	if is_reloading:
 		reload_timer -= delta
