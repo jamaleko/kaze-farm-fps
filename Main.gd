@@ -13,7 +13,7 @@ var sky_res: ProceduralSky
 var plots = []
 var crows = []
 var clouds = []
-var hit_sparks = []
+var turret_nodes = []
 
 var game_state = "TITLE"
 var yaw = 0.0
@@ -37,12 +37,14 @@ var is_night = true
 var phase_timer = 150.0
 const NIGHT_DURATION = 150.0
 const DAY_DURATION = 180.0
-var turret_count = 0
-var turret_timer = 0.0
-var turret_nodes = []
 
 var selected_seed = 0
 var grow_speed_mult = 1.0
+var turret_count = 0
+var turret_timer = 0.0
+const TURRET_COST = 80
+const MAX_TURRETS = 4
+
 var ammo = 6
 var max_ammo = 6
 var reload_timer = 0.0
@@ -66,13 +68,15 @@ var lbl_hint: Label
 var lbl_action: Label
 var lbl_seed: Label
 var lbl_upgrade: Label
+var lbl_turret: Label
 var joy_knob_rect: ColorRect
 
 var rect_shoot = Rect2(705, 325, 130, 80)
 var rect_action = Rect2(705, 235, 130, 75)
 var rect_reload = Rect2(575, 340, 115, 65)
-var rect_seed = Rect2(675, 15, 160, 44)
-var rect_upgrade = Rect2(675, 68, 160, 44)
+var rect_seed = Rect2(675, 15, 160, 42)
+var rect_upgrade = Rect2(675, 64, 160, 42)
+var rect_turret = Rect2(675, 113, 160, 42)
 
 var sfx_shoot: AudioStreamPlayer
 var sfx_hit: AudioStreamPlayer
@@ -134,6 +138,7 @@ func _set_state(new_state: String):
 		pause_layer.visible = (game_state == "PAUSED")
 	if hud_layer:
 		hud_layer.visible = (game_state == "PLAYING" or game_state == "GAMEOVER")
+
 func _save_game():
 	var plot_data = []
 	for p in plots:
@@ -151,6 +156,7 @@ func _save_game():
 		"crows_killed": crows_killed_in_wave,
 		"crows_per_wave": crows_per_wave,
 		"grow_speed_mult": grow_speed_mult,
+		"turret_count": turret_count,
 		"is_night": is_night,
 		"phase_timer": phase_timer,
 		"plots": plot_data
@@ -180,10 +186,15 @@ func _load_game():
 	crows_killed_in_wave = int(parsed.get("crows_killed", 0))
 	crows_per_wave = int(parsed.get("crows_per_wave", 6))
 	grow_speed_mult = float(parsed.get("grow_speed_mult", 1.0))
+	var saved_turrets = int(parsed.get("turret_count", 0))
+	for t in range(min(MAX_TURRETS, saved_turrets)):
+		_build_turret_unit()
 	is_night = bool(parsed.get("is_night", true))
 	phase_timer = float(parsed.get("phase_timer", NIGHT_DURATION))
+
 	if lbl_upgrade:
 		lbl_upgrade.text = "PUPUK Lv.%d (40)" % int(round((grow_speed_mult - 1.0) / 0.35) + 1)
+	_refresh_turret_label()
 
 	var saved_plots = parsed.get("plots", [])
 	for i in range(min(plots.size(), saved_plots.size())):
@@ -261,6 +272,7 @@ func _apply_phase_visuals():
 		world_env.environment.ambient_light_energy = 0.85
 		sun_light.light_color = Color(1.0, 0.97, 0.90)
 		sun_light.light_energy = 1.15
+
 func _add_glb(packed, parent, pos, rot_deg = Vector3.ZERO, scl = Vector3.ONE):
 	if not packed:
 		return null
@@ -280,6 +292,17 @@ func _find_first_mesh(node: Node) -> MeshInstance:
 			return found as MeshInstance
 	return null
 
+func _make_double_sided(node: Node):
+	if node is MeshInstance and node.mesh != null:
+		for s in range(node.mesh.get_surface_count()):
+			var mat = node.get_active_material(s)
+			if mat is SpatialMaterial:
+				var dup = mat.duplicate()
+				dup.params_cull_mode = SpatialMaterial.CULL_DISABLED
+				node.set_surface_material(s, dup)
+	for child in node.get_children():
+		_make_double_sided(child)
+
 func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
 	var mi = MeshInstance.new()
 	var cm = CubeMesh.new()
@@ -292,16 +315,6 @@ func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZER
 	mi.rotation_degrees = rot_deg
 	root_node.add_child(mi)
 	return mi
-func _make_double_sided(node: Node):
-	if node is MeshInstance and node.mesh != null:
-		for s in range(node.mesh.get_surface_count()):
-			var mat = node.get_active_material(s)
-			if mat is SpatialMaterial:
-				var dup = mat.duplicate()
-				dup.params_cull_mode = SpatialMaterial.CULL_DISABLED
-				node.set_surface_material(s, dup)
-	for child in node.get_children():
-		_make_double_sided(child)
 
 func _setup_world():
 	var ground = MeshInstance.new()
@@ -336,7 +349,6 @@ func _setup_world():
 			barn.translation.y = 3.2
 		_make_double_sided(barn)
 
-	# Lantai panggung dalam Barn & Tangga masuk
 	_make_box_mesh(Vector3(0, 0.55, -21.0), Vector3(8.6, 1.1, 8.6), Color(0.45, 0.30, 0.18))
 	_make_box_mesh(Vector3(0, 0.25, -16.2), Vector3(3.6, 0.5, 1.2), Color(0.50, 0.34, 0.20))
 	_make_box_mesh(Vector3(0, 0.50, -17.1), Vector3(3.6, 0.5, 1.2), Color(0.52, 0.36, 0.22))
@@ -407,6 +419,7 @@ func _setup_scenery():
 		cn.translation = Vector3(rand_range(-50.0, 50.0), rand_range(22.0, 29.0), rand_range(-50.0, 30.0))
 		root_node.add_child(cn)
 		clouds.append({"node": cn, "speed": rand_range(0.7, 1.3)})
+
 func _setup_player():
 	player = Spatial.new()
 	player.translation = Vector3(0, 1.65, 5.5)
@@ -505,6 +518,7 @@ func _setup_hud():
 	_make_touch_box(hud_layer, rect_reload, Color(0.75, 0.52, 0.15, 0.85), "RELOAD")
 	lbl_seed = _make_touch_box(hud_layer, rect_seed, Color(0.2, 0.25, 0.35, 0.85), "BIBIT: WORTEL")
 	lbl_upgrade = _make_touch_box(hud_layer, rect_upgrade, Color(0.35, 0.22, 0.55, 0.85), "PUPUK (40 Koin)")
+	lbl_turret = _make_touch_box(hud_layer, rect_turret, Color(0.18, 0.45, 0.62, 0.85), "TURRET 0/4 (80)")
 
 func _setup_title_menu():
 	title_layer = CanvasLayer.new()
@@ -523,7 +537,7 @@ func _setup_title_menu():
 	title_layer.add_child(ttl)
 
 	var sub = Label.new()
-	sub.text = "Malam: Tanam Aman (45 dtk) | Siang: Usir Gagak (50 dtk)"
+	sub.text = "Malam: Tanam Aman (2.5 mnt) | Siang: Usir Gagak (3 mnt)"
 	sub.rect_position = Vector2(177, 132)
 	sub.rect_size = Vector2(500, 28)
 	sub.align = Label.ALIGN_CENTER
@@ -622,6 +636,9 @@ func _input(event):
 			if rect_upgrade.has_point(p):
 				_on_buy_upgrade()
 				return
+			if rect_turret.has_point(p):
+				_on_buy_turret()
+				return
 
 			if p.x < 250 and joy_touch_idx == -1:
 				joy_touch_idx = event.index
@@ -662,12 +679,88 @@ func _on_buy_upgrade():
 	lbl_upgrade.text = "PUPUK Lv.%d (40)" % int(round((grow_speed_mult - 1.0) / 0.35) + 1)
 	_save_game()
 
+func _refresh_turret_label():
+	if not lbl_turret:
+		return
+	if turret_count >= MAX_TURRETS:
+		lbl_turret.text = "TURRET MAX (4/4)"
+	else:
+		lbl_turret.text = "TURRET %d/4 (%d)" % [turret_count, TURRET_COST]
+
+func _build_turret_unit():
+	if turret_count >= MAX_TURRETS:
+		return
+	var spots = [
+		Vector3(-7.8, 0, -1.5),
+		Vector3(7.8, 0, -1.5),
+		Vector3(-7.8, 0, -9.2),
+		Vector3(7.8, 0, -9.2)
+	]
+	var pos = spots[turret_count]
+	var base = Spatial.new()
+	base.translation = pos
+	root_node.add_child(base)
+
+	var stand = MeshInstance.new()
+	var sc = CubeMesh.new()
+	sc.size = Vector3(0.7, 1.3, 0.7)
+	stand.mesh = sc
+	var smat = SpatialMaterial.new()
+	smat.albedo_color = Color(0.42, 0.26, 0.14)
+	stand.material_override = smat
+	stand.translation = Vector3(0, 0.65, 0)
+	base.add_child(stand)
+
+	var head = Spatial.new()
+	head.translation = Vector3(0, 1.45, 0)
+	base.add_child(head)
+
+	var barrel = MeshInstance.new()
+	var bc = CubeMesh.new()
+	bc.size = Vector3(0.28, 0.28, 1.1)
+	barrel.mesh = bc
+	var bmat = SpatialMaterial.new()
+	bmat.albedo_color = Color(0.20, 0.24, 0.30)
+	barrel.material_override = bmat
+	barrel.translation = Vector3(0, 0, -0.35)
+	head.add_child(barrel)
+
+	turret_nodes.append({"base": base, "head": head})
+	turret_count += 1
+
+func _on_buy_turret():
+	if turret_count >= MAX_TURRETS or coins < TURRET_COST:
+		return
+	coins -= TURRET_COST
+	_build_turret_unit()
+	_refresh_turret_label()
+	sfx_plant.play()
+	_save_game()
+
 func _start_reload():
 	if is_reloading or ammo == max_ammo:
 		return
 	is_reloading = true
 	reload_timer = 1.15
 	sfx_plant.play()
+
+func _damage_crow(idx: int):
+	if idx < 0 or idx >= crows.size():
+		return
+	sfx_hit.play()
+	crows[idx].hp -= 1
+	if crows[idx].hp <= 0:
+		crows[idx].node.queue_free()
+		crows.remove(idx)
+		score += 10
+		coins += 5
+		crows_killed_in_wave += 1
+		if crows_killed_in_wave >= crows_per_wave:
+			wave_num += 1
+			crows_killed_in_wave = 0
+			crows_per_wave += 2
+			farm_hp = min(max_farm_hp, farm_hp + 15)
+		_save_game()
 
 func _on_shoot():
 	if game_state == "GAMEOVER":
@@ -702,20 +795,7 @@ func _on_shoot():
 				best_idx = i
 
 	if best_idx != -1:
-		sfx_hit.play()
-		crows[best_idx].hp -= 1
-		if crows[best_idx].hp <= 0:
-			crows[best_idx].node.queue_free()
-			crows.remove(best_idx)
-			score += 10
-			coins += 5
-			crows_killed_in_wave += 1
-			if crows_killed_in_wave >= crows_per_wave:
-				wave_num += 1
-				crows_killed_in_wave = 0
-				crows_per_wave += 2
-				farm_hp = min(max_farm_hp, farm_hp + 15)
-			_save_game()
+		_damage_crow(best_idx)
 
 	if ammo == 0:
 		_start_reload()
@@ -767,6 +847,19 @@ func _spawn_crow():
 	if c_node:
 		crows.append({"node": c_node, "phase": randf() * 6.28, "hp": 1 if wave_num < 3 else 2, "speed": 2.2 + min(1.8, wave_num * 0.15)})
 
+func _update_turrets(delta):
+	if turret_count <= 0 or crows.size() == 0:
+		return
+	for t in turret_nodes:
+		var target_c = crows[0].node.global_transform.origin
+		t.head.look_at(target_c, Vector3.UP)
+
+	turret_timer -= delta
+	if turret_timer <= 0.0:
+		turret_timer = max(0.7, 2.2 - turret_count * 0.35)
+		sfx_shoot.play()
+		_damage_crow(0)
+
 func _process(delta):
 	for cld in clouds:
 		cld.node.translation.x += cld.speed * delta
@@ -804,7 +897,6 @@ func _process(delta):
 	var min_z = -23.5 if abs(player.translation.x) < 3.6 else -11.5
 	player.translation.z = clamp(player.translation.z + vel.z * delta, min_z, 10.5)
 
-	# Ketinggian karakter menanjak halus saat naik tangga masuk ke dalam Barn
 	var target_eye_y = 1.65
 	if abs(player.translation.x) < 3.8 and player.translation.z < -15.6:
 		var climb = clamp((-15.6 - player.translation.z) / 2.0, 0.0, 1.0)
@@ -851,6 +943,8 @@ func _process(delta):
 		if spawn_timer <= 0.0 and crows.size() < min(8, 4 + wave_num):
 			_spawn_crow()
 			spawn_timer = max(1.2, 3.6 - wave_num * 0.2)
+
+	_update_turrets(delta)
 
 	for i in range(crows.size() - 1, -1, -1):
 		var c = crows[i]
