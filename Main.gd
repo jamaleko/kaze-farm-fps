@@ -16,6 +16,7 @@ var dying_crows = []
 var hit_sparks = []
 var clouds = []
 var turret_nodes = []
+var obstacles = []
 
 var game_state = "TITLE"
 var yaw = 0.0
@@ -46,6 +47,8 @@ var turret_count = 0
 var turret_timer = 0.0
 const TURRET_COSTS = [250, 500, 900, 1500]
 const MAX_TURRETS = 4
+const PUPUK_COSTS = [40, 80, 140, 220]
+const MAX_PUPUK_LV = 5
 
 var ammo = 6
 var max_ammo = 6
@@ -196,8 +199,7 @@ func _load_game():
 	is_night = bool(parsed.get("is_night", true))
 	phase_timer = float(parsed.get("phase_timer", NIGHT_DURATION))
 
-	if lbl_upgrade:
-		lbl_upgrade.text = "PUPUK Lv.%d (40)" % int(round((grow_speed_mult - 1.0) / 0.35) + 1)
+	_refresh_pupuk_label()
 	_refresh_turret_label()
 
 	var saved_plots = parsed.get("plots", [])
@@ -386,11 +388,27 @@ func _setup_world():
 	pm.size = Vector2(180, 180)
 	ground.mesh = pm
 	var mat = SpatialMaterial.new()
-	mat.albedo_color = Color(0.28, 0.66, 0.24)
-	mat.albedo_texture = _make_noise_tex(Color(0.28, 0.66, 0.24), 0.05)
+	mat.albedo_color = Color(0.24, 0.56, 0.20)
+	mat.albedo_texture = _make_noise_tex(Color(0.24, 0.56, 0.20), 0.04)
 	mat.uv1_scale = Vector3(24, 24, 1)
+	mat.roughness = 1.0
+	mat.params_specular_mode = SpatialMaterial.SPECULAR_DISABLED
 	ground.material_override = mat
 	root_node.add_child(ground)
+
+	var inner_yard = MeshInstance.new()
+	var iy_pm = PlaneMesh.new()
+	iy_pm.size = Vector2(31.0, 26.0)
+	inner_yard.mesh = iy_pm
+	var iy_mat = SpatialMaterial.new()
+	iy_mat.albedo_color = Color(0.35, 0.74, 0.26)
+	iy_mat.albedo_texture = _make_noise_tex(Color(0.35, 0.74, 0.26), 0.06)
+	iy_mat.uv1_scale = Vector3(12, 10, 1)
+	iy_mat.roughness = 1.0
+	iy_mat.params_specular_mode = SpatialMaterial.SPECULAR_DISABLED
+	inner_yard.material_override = iy_mat
+	inner_yard.translation = Vector3(0, 0.006, -0.5)
+	root_node.add_child(inner_yard)
 
 	var path_mesh = MeshInstance.new()
 	var path_pm = PlaneMesh.new()
@@ -461,6 +479,16 @@ func _setup_world():
 	aim_marker.visible = false
 	root_node.add_child(aim_marker)
 	_decorate_inside_fence()
+	
+	# Tumpukan jerami & peti kayu di sudut dalam kebun + Collision padat
+	_make_box_mesh(Vector3(-11.5, 0.45, -10.5), Vector3(1.6, 0.9, 1.2), Color(0.88, 0.76, 0.25))
+	_make_box_mesh(Vector3(-10.1, 0.40, -10.8), Vector3(1.3, 0.8, 1.1), Color(0.82, 0.70, 0.22), Vector3(0, 15, 0))
+	_make_box_mesh(Vector3(-10.8, 1.15, -10.6), Vector3(1.3, 0.7, 1.1), Color(0.90, 0.78, 0.28))
+	obstacles.append(Rect2(-12.7, -11.6, 3.6, 2.0))
+
+	_make_box_mesh(Vector3(11.2, 0.45, -10.5), Vector3(1.1, 0.9, 1.1), Color(0.52, 0.33, 0.16))
+	_make_box_mesh(Vector3(12.4, 0.45, -10.2), Vector3(1.1, 0.9, 1.1), Color(0.48, 0.30, 0.14))
+	obstacles.append(Rect2(10.3, -11.4, 3.0, 2.0))
 
 func _setup_scenery():
 	for i in range(16):
@@ -764,14 +792,31 @@ func _on_switch_seed():
 	selected_seed = 1 - selected_seed
 	lbl_seed.text = "BIBIT: WORTEL" if selected_seed == 0 else "BIBIT: TOMAT"
 
-func _on_buy_upgrade():
-	if coins < 40:
+func _get_pupuk_level() -> int:
+	return int(round((grow_speed_mult - 1.0) / 0.45)) + 1
+
+func _refresh_pupuk_label():
+	if not lbl_upgrade:
 		return
-	coins -= 40
-	grow_speed_mult += 0.35
-	farm_hp = min(max_farm_hp, farm_hp + 20)
+	var lv = _get_pupuk_level()
+	if lv >= MAX_PUPUK_LV:
+		lbl_upgrade.text = "PUPUK MAX (Lv.5)"
+	else:
+		lbl_upgrade.text = "PUPUK Lv.%d (%d)" % [lv, PUPUK_COSTS[lv - 1]]
+
+func _on_buy_upgrade():
+	var lv = _get_pupuk_level()
+	if lv >= MAX_PUPUK_LV:
+		return
+	var cost = PUPUK_COSTS[lv - 1]
+	if coins < cost:
+		lbl_hint.text = "Koin kurang! Pupuk Lv.%d butuh %d Koin" % [lv + 1, cost]
+		return
+	coins -= cost
+	grow_speed_mult += 0.45
+	farm_hp = min(max_farm_hp, farm_hp + 25)
 	sfx_plant.play()
-	lbl_upgrade.text = "PUPUK Lv.%d (40)" % int(round((grow_speed_mult - 1.0) / 0.35) + 1)
+	_refresh_pupuk_label()
 	_save_game()
 
 func _refresh_turret_label():
@@ -960,12 +1005,13 @@ func _on_farm_action():
 		sfx_plant.play()
 		_save_game()
 	elif p.state == 2:
+		var bonus = (_get_pupuk_level() - 1) * 5
+		coins += (15 if p.type == 0 else 22) + bonus
 		if p.node:
 			p.node.queue_free()
 		p.node = null
 		p.state = 0
 		p.grow = 0.0
-		coins += 15 if p.type == 0 else 22
 		crops_sold += 1
 		score += 25
 		sfx_plant.play()
@@ -1079,18 +1125,19 @@ func _process(delta):
 	if next_z < -17.6:
 		next_x = clamp(next_x, -3.2, 3.2)
 
+	for obs in obstacles:
+		if obs.has_point(Vector2(next_x, next_z)):
+			if not obs.has_point(Vector2(prev_x, next_z)):
+				next_x = prev_x
+			elif not obs.has_point(Vector2(next_x, prev_z)):
+				next_z = prev_z
+			else:
+				next_x = prev_x
+				next_z = prev_z
+
 	player.translation.x = next_x
 	player.translation.z = next_z
 	player.translation.y = 1.65
-	joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
-
-
-	# Ketinggian karakter langsung naik tepat saat menginjak undakan hijau teras Barn (z = -15.2)
-	var target_eye_y = 1.65
-	if player.translation.z < -15.0:
-		var climb = clamp((-15.0 - player.translation.z) / 0.8, 0.0, 1.0)
-		target_eye_y = 1.65 + climb * 0.65
-	player.translation.y = lerp(player.translation.y, target_eye_y, delta * 14.0)
 	joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
 
 	var in_barn = (player.translation.z < -17.6 and abs(player.translation.x) <= 3.3)
@@ -1110,7 +1157,8 @@ func _process(delta):
 
 	for p in plots:
 		if p.state == 1:
-			p.grow = min(1.0, p.grow + delta * (0.13 if p.type == 0 else 0.10) * grow_speed_mult)
+			var base_rate = 0.08 if p.type == 0 else 0.06
+			p.grow = min(1.0, p.grow + delta * base_rate * grow_speed_mult)
 			if p.node:
 				p.node.scale = Vector3.ONE * p.grow
 			if p.grow >= 1.0:
