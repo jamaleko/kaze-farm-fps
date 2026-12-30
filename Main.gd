@@ -12,6 +12,8 @@ var sky_res: ProceduralSky
 
 var plots = []
 var crows = []
+var dying_crows = []
+var hit_sparks = []
 var clouds = []
 var turret_nodes = []
 
@@ -312,6 +314,58 @@ func _setup_barn_materials(node: Node):
 				node.set_surface_material(s, dup)
 	for child in node.get_children():
 		_setup_barn_materials(child)
+		
+func _make_noise_tex(base_col: Color, var_amt: float) -> ImageTexture:
+	var img = Image.new()
+	img.create(64, 64, false, Image.FORMAT_RGB8)
+	img.lock()
+	for y in range(64):
+		for x in range(64):
+			var n = rand_range(-var_amt, var_amt)
+			var c = Color(
+				clamp(base_col.r + n, 0.0, 1.0),
+				clamp(base_col.g + n, 0.0, 1.0),
+				clamp(base_col.b + n, 0.0, 1.0)
+			)
+			img.set_pixel(x, y, c)
+	img.unlock()
+	var tex = ImageTexture.new()
+	tex.create_from_image(img, Texture.FLAG_REPEAT)
+	return tex
+
+func _decorate_inside_fence():
+	var grass_tuft_cols = [Color(0.18, 0.56, 0.18), Color(0.32, 0.74, 0.24), Color(0.24, 0.64, 0.20)]
+	var flower_cols = [Color(1.0, 0.85, 0.15), Color(0.95, 0.30, 0.25), Color(1.0, 1.0, 0.95)]
+
+	# Rumpun rumput & bunga liar di dalam pagar
+	for g in range(42):
+		var gx = rand_range(-13.8, 13.8)
+		var gz = rand_range(-12.2, 11.2)
+		if abs(gx) < 2.4:
+			continue
+		var on_plot = false
+		for p in plots:
+			if abs(gx - p.pos.x) < 1.6 and abs(gz - p.pos.z) < 1.6:
+				on_plot = true
+				break
+		if on_plot:
+			continue
+		_make_box_mesh(Vector3(gx, 0.14, gz), Vector3(0.45, 0.28, 0.45), grass_tuft_cols[g % 3], Vector3(0, rand_range(0, 45), 0))
+		if g % 3 == 0:
+			_make_box_mesh(Vector3(gx, 0.30, gz), Vector3(0.18, 0.12, 0.18), flower_cols[g % 3])
+
+	# Batu kerikil di tepi jalan setapak
+	for s in range(18):
+		var side = -2.2 if s % 2 == 0 else 2.2
+		var sz_pos = -12.0 + s * 1.3
+		_make_box_mesh(Vector3(side + rand_range(-0.2, 0.2), 0.08, sz_pos), Vector3(0.35, 0.16, 0.32), Color(0.55, 0.56, 0.58), Vector3(0, rand_range(0, 60), 0))
+
+	# Tumpukan jerami & peti kayu di sudut dalam kebun
+	_make_box_mesh(Vector3(-11.5, 0.45, -10.5), Vector3(1.6, 0.9, 1.2), Color(0.88, 0.76, 0.25))
+	_make_box_mesh(Vector3(-10.1, 0.40, -10.8), Vector3(1.3, 0.8, 1.1), Color(0.82, 0.70, 0.22), Vector3(0, 15, 0))
+	_make_box_mesh(Vector3(-10.8, 1.15, -10.6), Vector3(1.3, 0.7, 1.1), Color(0.90, 0.78, 0.28))
+	_make_box_mesh(Vector3(11.2, 0.45, -10.5), Vector3(1.1, 0.9, 1.1), Color(0.52, 0.33, 0.16))
+	_make_box_mesh(Vector3(12.4, 0.45, -10.2), Vector3(1.1, 0.9, 1.1), Color(0.48, 0.30, 0.14))
 
 func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
 	var mi = MeshInstance.new()
@@ -333,6 +387,8 @@ func _setup_world():
 	ground.mesh = pm
 	var mat = SpatialMaterial.new()
 	mat.albedo_color = Color(0.28, 0.66, 0.24)
+	mat.albedo_texture = _make_noise_tex(Color(0.28, 0.66, 0.24), 0.05)
+	mat.uv1_scale = Vector3(24, 24, 1)
 	ground.material_override = mat
 	root_node.add_child(ground)
 
@@ -342,6 +398,8 @@ func _setup_world():
 	path_mesh.mesh = path_pm
 	var path_mat = SpatialMaterial.new()
 	path_mat.albedo_color = Color(0.66, 0.54, 0.36)
+	path_mat.albedo_texture = _make_noise_tex(Color(0.66, 0.54, 0.36), 0.06)
+	path_mat.uv1_scale = Vector3(4, 20, 1)
 	path_mesh.material_override = path_mat
 	path_mesh.translation = Vector3(0, 0.012, -6.5)
 	root_node.add_child(path_mesh)
@@ -402,6 +460,7 @@ func _setup_world():
 	aim_marker.material_override = am_mat
 	aim_marker.visible = false
 	root_node.add_child(aim_marker)
+	_decorate_inside_fence()
 
 func _setup_scenery():
 	for i in range(16):
@@ -463,11 +522,26 @@ func _setup_player():
 	gun_holder.add_child(muzzle_flash)
 
 func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
-	var panel = ColorRect.new()
+	var panel = Panel.new()
 	panel.rect_position = r.position
 	panel.rect_size = r.size
-	panel.color = col
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.corner_radius_top_left = 14
+	sb.corner_radius_top_right = 14
+	sb.corner_radius_bottom_left = 14
+	sb.corner_radius_bottom_right = 14
+	sb.border_width_left = 2
+	sb.border_width_top = 2
+	sb.border_width_right = 2
+	sb.border_width_bottom = 4
+	sb.border_color = Color(1.0, 1.0, 1.0, 0.55)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.40)
+	sb.shadow_size = 4
+	sb.shadow_offset = Vector2(0, 3)
+	panel.add_stylebox_override("panel", sb)
 	parent.add_child(panel)
 
 	var lbl = Label.new()
@@ -770,13 +844,37 @@ func _start_reload():
 	reload_timer = 1.15
 	sfx_plant.play()
 
+func _spawn_crow_feathers(pos: Vector3):
+	for s in range(7):
+		var sp = MeshInstance.new()
+		var cm = CubeMesh.new()
+		cm.size = Vector3(0.16, 0.06, 0.24)
+		sp.mesh = cm
+		var mat = SpatialMaterial.new()
+		mat.flags_unshaded = true
+		mat.albedo_color = Color(0.12, 0.12, 0.15) if s % 2 == 0 else Color(0.95, 0.80, 0.20)
+		sp.material_override = mat
+		sp.translation = pos
+		root_node.add_child(sp)
+		var v = Vector3(rand_range(-3.5, 3.5), rand_range(1.5, 4.2), rand_range(-3.5, 3.5))
+		hit_sparks.append({"node": sp, "vel": v, "life": 0.65})
+
 func _damage_crow(idx: int):
 	if idx < 0 or idx >= crows.size():
 		return
 	sfx_hit.play()
-	crows[idx].hp -= 1
-	if crows[idx].hp <= 0:
-		crows[idx].node.queue_free()
+	var c_obj = crows[idx]
+	var hit_pos = c_obj.node.global_transform.origin
+	_spawn_crow_feathers(hit_pos)
+	c_obj.hp -= 1
+	if c_obj.hp <= 0:
+		# Pindahkan ke animasi tumbang berputar jatuh ke tanah
+		dying_crows.append({
+			"node": c_obj.node,
+			"vel": Vector3(rand_range(-2.0, 2.0), 2.8, rand_range(-2.0, 2.0)),
+			"spin": Vector3(rand_range(8.0, 14.0), rand_range(-10.0, 10.0), rand_range(8.0, 14.0)),
+			"life": 1.1
+		})
 		crows.remove(idx)
 		score += 10
 		coins += 5
@@ -794,7 +892,6 @@ func _on_shoot():
 		return
 	if is_reloading or shoot_cooldown > 0.0:
 		return
-
 	if ammo <= 0:
 		_start_reload()
 		return
@@ -809,15 +906,23 @@ func _on_shoot():
 	var ray_orig = cam.global_transform.origin
 	var ray_dir = -cam.global_transform.basis.z
 	var best_idx = -1
-	var best_dist = 48.0
+	var best_dist = 52.0
+
+	# Cek 3 titik hitbox sepanjang badan gagak: kepala, badan tengah, dan ekor
 	for i in range(crows.size()):
-		var c_pos = crows[i].node.global_transform.origin
-		var to_c = c_pos - ray_orig
-		var proj = to_c.dot(ray_dir)
-		if proj > 0.0 and proj < best_dist:
-			if (to_c - ray_dir * proj).length() < 1.4:
-				best_dist = proj
-				best_idx = i
+		var c_node = crows[i].node
+		var center = c_node.global_transform.origin
+		var fwd = c_node.global_transform.basis.z
+		var points = [center, center + fwd * 0.85, center - fwd * 0.85]
+		for pt in points:
+			var to_c = pt - ray_orig
+			var proj = to_c.dot(ray_dir)
+			if proj > 0.0 and proj < best_dist:
+				var perp = (to_c - ray_dir * proj).length()
+				if perp < 1.65:
+					best_dist = proj
+					best_idx = i
+					break
 
 	if best_idx != -1:
 		_damage_crow(best_idx)
@@ -891,6 +996,33 @@ func _process(delta):
 		cld.node.translation.x += cld.speed * delta
 		if cld.node.translation.x > 65.0:
 			cld.node.translation.x = -65.0
+
+	for i in range(dying_crows.size() - 1, -1, -1):
+		var dc = dying_crows[i]
+		dc.life -= delta
+		dc.vel.y -= 11.5 * delta
+		dc.node.translation += dc.vel * delta
+		dc.node.rotation += dc.spin * delta
+		if dc.node.translation.y < 0.25:
+			dc.node.translation.y = 0.25
+			dc.vel.x *= 0.85
+			dc.vel.z *= 0.85
+			dc.spin *= 0.85
+		if dc.life <= 0.4:
+			var sc = max(0.001, (dc.life / 0.4) * 0.06)
+			dc.node.scale = Vector3(sc, sc, sc)
+		if dc.life <= 0.0:
+			dc.node.queue_free()
+			dying_crows.remove(i)
+
+	for i in range(hit_sparks.size() - 1, -1, -1):
+		var sp = hit_sparks[i]
+		sp.life -= delta
+		sp.vel.y -= 9.5 * delta
+		sp.node.translation += sp.vel * delta
+		if sp.life <= 0.0:
+			sp.node.queue_free()
+			hit_sparks.remove(i)
 
 	if game_state != "PLAYING":
 		if game_state == "GAMEOVER":
