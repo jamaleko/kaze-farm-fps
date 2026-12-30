@@ -13,7 +13,7 @@ var pitch = 0.0
 var move_vec = Vector2.ZERO
 var joy_touch_idx = -1
 var look_touch_idx = -1
-var joy_center = Vector2(120, 360)
+var joy_center = Vector2(115, 365)
 
 var score = 0
 var crops_sold = 0
@@ -111,20 +111,20 @@ func _setup_player():
 	player.add_child(cam)
 
 	gun_holder = Spatial.new()
-	gun_holder.translation = Vector3(0.32, -0.26, -0.55)
+	gun_holder.translation = Vector3(0.22, -0.17, -0.45)
 	cam.add_child(gun_holder)
-	_add_glb(res_revolver, gun_holder, Vector3.ZERO, Vector3(0, 180, 0), Vector3(0.22, 0.22, 0.22))
+	_add_glb(res_revolver, gun_holder, Vector3.ZERO, Vector3(0, 90, 0), Vector3(0.18, 0.18, 0.18))
 
 	muzzle_flash = MeshInstance.new()
 	var sm = SphereMesh.new()
-	sm.radius = 0.08
-	sm.height = 0.16
+	sm.radius = 0.06
+	sm.height = 0.12
 	muzzle_flash.mesh = sm
 	var fmat = SpatialMaterial.new()
 	fmat.flags_unshaded = true
 	fmat.albedo_color = Color(1.0, 0.85, 0.2)
 	muzzle_flash.material_override = fmat
-	muzzle_flash.translation = Vector3(0, 0.06, -0.35)
+	muzzle_flash.translation = Vector3(-0.02, 0.05, -0.32)
 	muzzle_flash.visible = false
 	gun_holder.add_child(muzzle_flash)
 
@@ -137,7 +137,7 @@ func _setup_ui():
 	cl.add_child(lbl_status)
 
 	lbl_hint = Label.new()
-	lbl_hint.rect_position = Vector2(330, 430)
+	lbl_hint.rect_position = Vector2(280, 440)
 	cl.add_child(lbl_hint)
 
 	var cross = ColorRect.new()
@@ -154,15 +154,15 @@ func _setup_ui():
 
 	var btn_shoot = Button.new()
 	btn_shoot.text = "TEMBAK"
-	btn_shoot.rect_position = Vector2(700, 330)
-	btn_shoot.rect_size = Vector2(130, 75)
+	btn_shoot.rect_position = Vector2(710, 320)
+	btn_shoot.rect_size = Vector2(125, 75)
 	btn_shoot.connect("pressed", self, "_on_shoot")
 	cl.add_child(btn_shoot)
 
 	btn_action = Button.new()
 	btn_action.text = "TANAM"
-	btn_action.rect_position = Vector2(560, 345)
-	btn_action.rect_size = Vector2(125, 60)
+	btn_action.rect_position = Vector2(710, 240)
+	btn_action.rect_size = Vector2(125, 65)
 	btn_action.connect("pressed", self, "_on_farm_action")
 	cl.add_child(btn_action)
 
@@ -176,9 +176,9 @@ func _setup_ui():
 func _input(event):
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.x < 300 and joy_touch_idx == -1:
+			if event.position.x < 280 and joy_touch_idx == -1:
 				joy_touch_idx = event.index
-			elif event.position.x >= 300 and event.position.x < 680 and look_touch_idx == -1:
+			elif event.position.x >= 280 and event.position.x < 690 and look_touch_idx == -1:
 				look_touch_idx = event.index
 		else:
 			if event.index == joy_touch_idx:
@@ -203,7 +203,7 @@ func _on_shoot():
 		get_tree().reload_current_scene()
 		return
 	sfx_shoot.play()
-	gun_recoil = 0.14
+	gun_recoil = 0.12
 	flash_timer = 0.06
 	muzzle_flash.visible = true
 
@@ -217,7 +217,7 @@ func _on_shoot():
 		var proj = to_c.dot(ray_dir)
 		if proj > 0 and proj < best_dist:
 			var perp = (to_c - ray_dir * proj).length()
-			if perp < 1.25:
+			if perp < 1.35:
 				best_dist = proj
 				best_idx = i
 	if best_idx != -1:
@@ -260,7 +260,7 @@ func _on_farm_action():
 func _spawn_crow():
 	var side = -14.0 if randf() < 0.5 else 14.0
 	var pos = Vector3(side, rand_range(2.2, 4.5), rand_range(-10.0, 2.0))
-	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(0.7, 0.7, 0.7))
+	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(0.06, 0.06, 0.06))
 	if c_node:
 		crows.append({"node": c_node, "phase": randf() * 6.28})
 
@@ -278,7 +278,7 @@ func _process(delta):
 	player.translation.z = clamp(player.translation.z + vel.z * delta, -10.0, 10.0)
 
 	gun_recoil = max(0.0, gun_recoil - delta * 0.9)
-	gun_holder.translation.z = -0.55 + gun_recoil
+	gun_holder.translation.z = -0.45 + gun_recoil
 	if flash_timer > 0:
 		flash_timer -= delta
 		if flash_timer <= 0:
