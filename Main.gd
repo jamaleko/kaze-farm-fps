@@ -42,7 +42,7 @@ var selected_seed = 0
 var grow_speed_mult = 1.0
 var turret_count = 0
 var turret_timer = 0.0
-const TURRET_COST = [250, 500, 900, 1500]
+const TURRET_COSTS = [250, 500, 900, 1500]
 const MAX_TURRETS = 4
 
 var ammo = 6
