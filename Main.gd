@@ -167,11 +167,11 @@ func _add_glb(packed, parent, pos, rot_deg = Vector3.ZERO, scl = Vector3.ONE):
 
 func _find_first_mesh(node: Node) -> MeshInstance:
 	if node is MeshInstance and node.mesh != null:
-		return node
+		return node as MeshInstance
 	for child in node.get_children():
 		var found = _find_first_mesh(child)
 		if found != null:
-			return found
+			return found as MeshInstance
 	return null
 
 func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
