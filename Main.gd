@@ -42,7 +42,7 @@ var selected_seed = 0
 var grow_speed_mult = 1.0
 var turret_count = 0
 var turret_timer = 0.0
-const TURRET_COST = 80
+const TURRET_COST = [250, 500, 900, 1500]
 const MAX_TURRETS = 4
 
 var ammo = 6
@@ -341,17 +341,31 @@ func _setup_world():
 		var m_node = _find_first_mesh(barn)
 		if m_node != null:
 			var aabb = m_node.mesh.get_aabb()
-			var fit = 7.5 / max(0.001, aabb.size.y)
+			var fit = 7.8 / max(0.001, aabb.size.y)
 			barn.scale = Vector3(fit, fit, fit)
 			barn.translation.y = -aabb.position.y * fit
 		else:
-			barn.scale = Vector3(6.0, 6.0, 6.0)
+			barn.scale = Vector3(6.2, 6.2, 6.2)
 			barn.translation.y = 3.2
 		_make_double_sided(barn)
 
-	_make_box_mesh(Vector3(0, 0.55, -21.0), Vector3(8.6, 1.1, 8.6), Color(0.45, 0.30, 0.18))
-	_make_box_mesh(Vector3(0, 0.25, -16.2), Vector3(3.6, 0.5, 1.2), Color(0.50, 0.34, 0.20))
-	_make_box_mesh(Vector3(0, 0.50, -17.1), Vector3(3.6, 0.5, 1.2), Color(0.52, 0.36, 0.22))
+	# Lantai kayu tipis pas di ambang pintu Barn + undakan masuk
+	_make_box_mesh(Vector3(0, 0.11, -21.0), Vector3(7.6, 0.22, 7.2), Color(0.45, 0.30, 0.18))
+	_make_box_mesh(Vector3(0, 0.06, -17.0), Vector3(3.2, 0.12, 1.0), Color(0.52, 0.36, 0.22))
+
+	# Dinding interior ruangan Barn yang rapi + lampu gantung
+	_make_box_mesh(Vector3(-3.55, 1.9, -21.0), Vector3(0.25, 3.6, 7.0), Color(0.48, 0.22, 0.18))
+	_make_box_mesh(Vector3(3.55, 1.9, -21.0), Vector3(0.25, 3.6, 7.0), Color(0.48, 0.22, 0.18))
+	_make_box_mesh(Vector3(0, 1.9, -24.35), Vector3(7.2, 3.6, 0.25), Color(0.48, 0.22, 0.18))
+	_make_box_mesh(Vector3(-2.45, 1.9, -17.55), Vector3(2.2, 3.6, 0.25), Color(0.48, 0.22, 0.18))
+	_make_box_mesh(Vector3(2.45, 1.9, -17.55), Vector3(2.2, 3.6, 0.25), Color(0.48, 0.22, 0.18))
+
+	var barn_lamp = OmniLight.new()
+	barn_lamp.translation = Vector3(0, 3.1, -21.0)
+	barn_lamp.light_color = Color(1.0, 0.88, 0.65)
+	barn_lamp.light_energy = 1.4
+	barn_lamp.omni_range = 9.0
+	root_node.add_child(barn_lamp)
 
 	for i in range(-5, 6):
 		if abs(i) > 1:
@@ -685,7 +699,8 @@ func _refresh_turret_label():
 	if turret_count >= MAX_TURRETS:
 		lbl_turret.text = "TURRET MAX (4/4)"
 	else:
-		lbl_turret.text = "TURRET %d/4 (%d)" % [turret_count, TURRET_COST]
+		var cost = TURRET_COSTS[turret_count]
+		lbl_turret.text = "TURRET %d/4 (%d)" % [turret_count, cost]
 
 func _build_turret_unit():
 	if turret_count >= MAX_TURRETS:
@@ -729,9 +744,13 @@ func _build_turret_unit():
 	turret_count += 1
 
 func _on_buy_turret():
-	if turret_count >= MAX_TURRETS or coins < TURRET_COST:
+	if turret_count >= MAX_TURRETS:
 		return
-	coins -= TURRET_COST
+	var cost = TURRET_COSTS[turret_count]
+	if coins < cost:
+		lbl_hint.text = "Koin kurang! Turret berikutnya butuh %d Koin" % cost
+		return
+	coins -= cost
 	_build_turret_unit()
 	_refresh_turret_label()
 	sfx_plant.play()
@@ -856,7 +875,7 @@ func _update_turrets(delta):
 
 	turret_timer -= delta
 	if turret_timer <= 0.0:
-		turret_timer = max(0.7, 2.2 - turret_count * 0.35)
+		turret_timer = max(1.1, 2.8 - turret_count * 0.4)
 		sfx_shoot.play()
 		_damage_crow(0)
 
@@ -893,18 +912,29 @@ func _process(delta):
 	var forward = -player.global_transform.basis.z
 	var right = player.global_transform.basis.x
 	var vel = (forward * -move_vec.y + right * move_vec.x) * 6.2
-	player.translation.x = clamp(player.translation.x + vel.x * delta, -12.5, 12.5)
-	var min_z = -23.5 if abs(player.translation.x) < 3.6 else -11.5
-	player.translation.z = clamp(player.translation.z + vel.z * delta, min_z, 10.5)
+
+	var next_x = clamp(player.translation.x + vel.x * delta, -12.5, 12.5)
+	var next_z = clamp(player.translation.z + vel.z * delta, -23.6, 10.5)
+
+	# Pembatas pagar belakang kebun & dinding Barn (hanya bisa lewat pintu tengah x: -1.25 s/d 1.25)
+	if next_z < -13.2:
+		if next_z > -17.9:
+			next_x = clamp(next_x, -1.25, 1.25)
+		else:
+			next_x = clamp(next_x, -3.0, 3.0)
+			if next_z > -18.1 and abs(next_x) > 1.25:
+				next_z = -18.1
+
+	player.translation.x = next_x
+	player.translation.z = next_z
 
 	var target_eye_y = 1.65
-	if abs(player.translation.x) < 3.8 and player.translation.z < -15.6:
-		var climb = clamp((-15.6 - player.translation.z) / 2.0, 0.0, 1.0)
-		target_eye_y = 1.65 + climb * 1.10
-	player.translation.y = lerp(player.translation.y, target_eye_y, delta * 10.0)
+	if player.translation.z < -16.8:
+		target_eye_y = 1.87
+	player.translation.y = lerp(player.translation.y, target_eye_y, delta * 12.0)
 	joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
 
-	var in_barn = (player.translation.z < -17.5 and abs(player.translation.x) < 3.6)
+	var in_barn = (player.translation.z < -17.8 and abs(player.translation.x) <= 3.1)
 	if in_barn:
 		barn_heal_cd -= delta
 		if barn_heal_cd <= 0.0 and farm_hp < max_farm_hp:
