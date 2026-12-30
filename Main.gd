@@ -5,8 +5,13 @@ var player: Spatial
 var cam: Camera
 var gun_holder: Spatial
 var muzzle_flash: MeshInstance
+var aim_marker: MeshInstance
+var sun_light: DirectionalLight
+var world_env: WorldEnvironment
+
 var plots = []
 var crows = []
+var floating_texts = []
 
 var yaw = 0.0
 var pitch = 0.0
@@ -14,20 +19,46 @@ var move_vec = Vector2.ZERO
 var joy_touch_idx = -1
 var look_touch_idx = -1
 var joy_center = Vector2(115, 365)
+var joy_knob_pos = Vector2(115, 365)
 
 var score = 0
+var coins = 50
 var crops_sold = 0
 var farm_hp = 100
-var selected_seed = 0 # 0: Carrot, 1: Tomato
+var max_farm_hp = 100
+var wave_num = 1
+var crows_killed_in_wave = 0
+var crows_per_wave = 6
+
+var selected_seed = 0
+var grow_speed_mult = 1.0
+var gun_damage = 1
+var ammo = 6
+var max_ammo = 6
+var reload_timer = 0.0
+var is_reloading = false
+
 var spawn_timer = 2.0
 var gun_recoil = 0.0
 var flash_timer = 0.0
+var day_time = 0.25
 var game_over = false
 
 var lbl_status: Label
+var lbl_wave: Label
+var lbl_ammo: Label
 var lbl_hint: Label
-var btn_action: Button
-var btn_seed: Button
+var lbl_action: Label
+var lbl_seed: Label
+var lbl_upgrade: Label
+var joy_knob_rect: ColorRect
+
+var rect_shoot = Rect2(705, 325, 130, 80)
+var rect_action = Rect2(705, 235, 130, 75)
+var rect_reload = Rect2(575, 340, 115, 65)
+var rect_seed = Rect2(675, 15, 160, 44)
+var rect_upgrade = Rect2(675, 68, 160, 44)
+
 var sfx_shoot: AudioStreamPlayer
 var sfx_hit: AudioStreamPlayer
 var sfx_plant: AudioStreamPlayer
@@ -40,8 +71,10 @@ var res_carrot = load("res://assets/Carrot.glb")
 var res_tomato = load("res://assets/Tomato.glb")
 
 func _ready():
+	randomize()
 	root_node = self
 	_setup_audio()
+	_setup_environment()
 	_setup_world()
 	_setup_player()
 	_setup_ui()
@@ -49,13 +82,38 @@ func _ready():
 func _setup_audio():
 	sfx_shoot = AudioStreamPlayer.new()
 	sfx_shoot.stream = load("res://shoot.wav")
+	sfx_shoot.volume_db = -2.0
 	root_node.add_child(sfx_shoot)
+
 	sfx_hit = AudioStreamPlayer.new()
 	sfx_hit.stream = load("res://crow_hit.wav")
+	sfx_hit.volume_db = 0.0
 	root_node.add_child(sfx_hit)
+
 	sfx_plant = AudioStreamPlayer.new()
 	sfx_plant.stream = load("res://plant.wav")
+	sfx_plant.volume_db = -3.0
 	root_node.add_child(sfx_plant)
+
+func _setup_environment():
+	world_env = WorldEnvironment.new()
+	var env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.45, 0.78, 0.98)
+	env.ambient_light_color = Color(0.75, 0.78, 0.82)
+	env.ambient_light_energy = 0.7
+	env.fog_enabled = true
+	env.fog_color = Color(0.62, 0.84, 0.98)
+	env.fog_depth_begin = 22.0
+	env.fog_depth_end = 58.0
+	world_env.environment = env
+	root_node.add_child(world_env)
+
+	sun_light = DirectionalLight.new()
+	sun_light.rotation_degrees = Vector3(-55, 35, 0)
+	sun_light.light_energy = 1.1
+	sun_light.shadow_enabled = false
+	root_node.add_child(sun_light)
 
 func _add_glb(packed, parent, pos, rot_deg = Vector3.ZERO, scl = Vector3.ONE):
 	if not packed:
@@ -68,30 +126,53 @@ func _add_glb(packed, parent, pos, rot_deg = Vector3.ZERO, scl = Vector3.ONE):
 	return inst
 
 func _setup_world():
-	var light = DirectionalLight.new()
-	light.rotation_degrees = Vector3(-55, 35, 0)
-	light.shadow_enabled = false
-	root_node.add_child(light)
-
 	var ground = MeshInstance.new()
 	var pm = PlaneMesh.new()
-	pm.size = Vector2(60, 60)
+	pm.size = Vector2(70, 70)
 	ground.mesh = pm
 	var mat = SpatialMaterial.new()
-	mat.albedo_color = Color(0.26, 0.62, 0.24)
+	mat.albedo_color = Color(0.25, 0.60, 0.23)
 	ground.material_override = mat
 	root_node.add_child(ground)
 
+	var path_mesh = MeshInstance.new()
+	var path_pm = PlaneMesh.new()
+	path_pm.size = Vector2(4.0, 26.0)
+	path_mesh.mesh = path_pm
+	var path_mat = SpatialMaterial.new()
+	path_mat.albedo_color = Color(0.55, 0.45, 0.30)
+	path_mesh.material_override = path_mat
+	path_mesh.translation = Vector3(0, 0.01, -4.0)
+	root_node.add_child(path_mesh)
+
 	_add_glb(res_barn, root_node, Vector3(0, 0, -18), Vector3(0, 0, 0), Vector3(1.6, 1.6, 1.6))
-	for i in range(-4, 5):
-		_add_glb(res_fence, root_node, Vector3(i * 3.2, 0, -12), Vector3.ZERO, Vector3(1.2, 1.2, 1.2))
-		_add_glb(res_fence, root_node, Vector3(i * 3.2, 0, 12), Vector3.ZERO, Vector3(1.2, 1.2, 1.2))
+
+	for i in range(-5, 6):
+		_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, -13.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
+		_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, 12.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
+
+	for j in range(-4, 5):
+		_add_glb(res_fence, root_node, Vector3(-15.5, 0, j * 3.0), Vector3(0, 90, 0), Vector3(1.15, 1.15, 1.15))
+		_add_glb(res_fence, root_node, Vector3(15.5, 0, j * 3.0), Vector3(0, 90, 0), Vector3(1.15, 1.15, 1.15))
 
 	var soil_mat = SpatialMaterial.new()
 	soil_mat.albedo_color = Color(0.36, 0.22, 0.12)
+
+	var rim_mat = SpatialMaterial.new()
+	rim_mat.albedo_color = Color(0.26, 0.15, 0.08)
+
 	for r in range(2):
 		for c in range(3):
-			var p_pos = Vector3((c - 1) * 3.5, 0.05, -3.5 - r * 3.5)
+			var p_pos = Vector3((c - 1) * 3.6, 0.05, -3.2 - r * 3.6)
+
+			var rim = MeshInstance.new()
+			var r_cm = CubeMesh.new()
+			r_cm.size = Vector3(2.45, 0.08, 2.45)
+			rim.mesh = r_cm
+			rim.material_override = rim_mat
+			rim.translation = p_pos - Vector3(0, 0.01, 0)
+			root_node.add_child(rim)
+
 			var box = MeshInstance.new()
 			var cm = CubeMesh.new()
 			cm.size = Vector3(2.2, 0.1, 2.2)
@@ -99,20 +180,43 @@ func _setup_world():
 			box.material_override = soil_mat
 			box.translation = p_pos
 			root_node.add_child(box)
-			plots.append({"pos": p_pos, "state": 0, "grow": 0.0, "type": 0, "node": null})
+
+			plots.append({
+				"pos": p_pos,
+				"state": 0,
+				"grow": 0.0,
+				"type": 0,
+				"node": null
+			})
+
+	aim_marker = MeshInstance.new()
+	var am_mesh = CubeMesh.new()
+	am_mesh.size = Vector3(2.35, 0.04, 2.35)
+	aim_marker.mesh = am_mesh
+	var am_mat = SpatialMaterial.new()
+	am_mat.flags_unshaded = true
+	am_mat.flags_transparent = true
+	am_mat.albedo_color = Color(1.0, 0.92, 0.2, 0.45)
+	aim_marker.material_override = am_mat
+	aim_marker.visible = false
+	root_node.add_child(aim_marker)
 
 func _setup_player():
 	player = Spatial.new()
-	player.translation = Vector3(0, 1.6, 4)
+	player.translation = Vector3(0, 1.65, 4.5)
 	root_node.add_child(player)
+
 	cam = Camera.new()
+	cam.fov = 70.0
+	cam.near = 0.1
+	cam.far = 65.0
 	cam.current = true
-	cam.far = 70.0
 	player.add_child(cam)
 
 	gun_holder = Spatial.new()
 	gun_holder.translation = Vector3(0.22, -0.17, -0.45)
 	cam.add_child(gun_holder)
+
 	_add_glb(res_revolver, gun_holder, Vector3.ZERO, Vector3(0, 90, 0), Vector3(0.18, 0.18, 0.18))
 
 	muzzle_flash = MeshInstance.new()
@@ -128,116 +232,233 @@ func _setup_player():
 	muzzle_flash.visible = false
 	gun_holder.add_child(muzzle_flash)
 
+func _make_touch_box(cl, r: Rect2, col: Color, txt: String) -> Label:
+	var border = ColorRect.new()
+	border.rect_position = r.position - Vector2(2, 2)
+	border.rect_size = r.size + Vector2(4, 4)
+	border.color = Color(1, 1, 1, 0.35)
+	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(border)
+
+	var panel = ColorRect.new()
+	panel.rect_position = r.position
+	panel.rect_size = r.size
+	panel.color = col
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(panel)
+
+	var lbl = Label.new()
+	lbl.text = txt
+	lbl.rect_position = r.position
+	lbl.rect_size = r.size
+	lbl.align = Label.ALIGN_CENTER
+	lbl.valign = Label.VALIGN_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(lbl)
+	return lbl
+
 func _setup_ui():
 	var cl = CanvasLayer.new()
 	root_node.add_child(cl)
 
+	var top_bar = ColorRect.new()
+	top_bar.rect_position = Vector2(10, 8)
+	top_bar.rect_size = Vector2(450, 62)
+	top_bar.color = Color(0.08, 0.1, 0.14, 0.55)
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(top_bar)
+
 	lbl_status = Label.new()
-	lbl_status.rect_position = Vector2(16, 12)
+	lbl_status.rect_position = Vector2(18, 12)
+	lbl_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(lbl_status)
 
+	lbl_wave = Label.new()
+	lbl_wave.rect_position = Vector2(18, 32)
+	lbl_wave.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(lbl_wave)
+
+	lbl_ammo = Label.new()
+	lbl_ammo.rect_position = Vector2(18, 50)
+	lbl_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(lbl_ammo)
+
 	lbl_hint = Label.new()
-	lbl_hint.rect_position = Vector2(280, 440)
+	lbl_hint.rect_position = Vector2(230, 442)
+	lbl_hint.rect_size = Vector2(400, 26)
+	lbl_hint.align = Label.ALIGN_CENTER
+	lbl_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(lbl_hint)
 
-	var cross = ColorRect.new()
-	cross.rect_size = Vector2(6, 6)
-	cross.rect_position = Vector2(424, 237)
-	cross.color = Color(1, 1, 0.2, 0.9)
-	cl.add_child(cross)
+	var cross_h = ColorRect.new()
+	cross_h.rect_size = Vector2(14, 2)
+	cross_h.rect_position = Vector2(420, 239)
+	cross_h.color = Color(1, 1, 0.2, 0.95)
+	cross_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(cross_h)
+
+	var cross_v = ColorRect.new()
+	cross_v.rect_size = Vector2(2, 14)
+	cross_v.rect_position = Vector2(426, 233)
+	cross_v.color = Color(1, 1, 0.2, 0.95)
+	cross_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(cross_v)
 
 	var joy_bg = ColorRect.new()
-	joy_bg.rect_size = Vector2(110, 110)
-	joy_bg.rect_position = joy_center - Vector2(55, 55)
-	joy_bg.color = Color(1, 1, 1, 0.2)
+	joy_bg.rect_size = Vector2(116, 116)
+	joy_bg.rect_position = joy_center - Vector2(58, 58)
+	joy_bg.color = Color(1, 1, 1, 0.18)
+	joy_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(joy_bg)
 
-	var btn_shoot = Button.new()
-	btn_shoot.text = "TEMBAK"
-	btn_shoot.rect_position = Vector2(710, 320)
-	btn_shoot.rect_size = Vector2(125, 75)
-	btn_shoot.connect("pressed", self, "_on_shoot")
-	cl.add_child(btn_shoot)
+	joy_knob_rect = ColorRect.new()
+	joy_knob_rect.rect_size = Vector2(40, 40)
+	joy_knob_rect.rect_position = joy_center - Vector2(20, 20)
+	joy_knob_rect.color = Color(1, 1, 1, 0.55)
+	joy_knob_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(joy_knob_rect)
 
-	btn_action = Button.new()
-	btn_action.text = "TANAM"
-	btn_action.rect_position = Vector2(710, 240)
-	btn_action.rect_size = Vector2(125, 65)
-	btn_action.connect("pressed", self, "_on_farm_action")
-	cl.add_child(btn_action)
-
-	btn_seed = Button.new()
-	btn_seed.text = "BIBIT: WORTEL"
-	btn_seed.rect_position = Vector2(680, 15)
-	btn_seed.rect_size = Vector2(155, 42)
-	btn_seed.connect("pressed", self, "_on_switch_seed")
-	cl.add_child(btn_seed)
-
+	_make_touch_box(cl, rect_shoot, Color(0.85, 0.22, 0.2, 0.82), "TEMBAK")
+	lbl_action = _make_touch_box(cl, rect_action, Color(0.2, 0.68, 0.28, 0.82), "TANAM")
+	_make_touch_box(cl, rect_reload, Color(0.75, 0.52, 0.15, 0.82), "RELOAD")
+	lbl_seed = _make_touch_box(cl, rect_seed, Color(0.2, 0.25, 0.35, 0.82), "BIBIT: WORTEL")
+	lbl_upgrade = _make_touch_box(cl, rect_upgrade, Color(0.35, 0.22, 0.55, 0.82), "PUPUK (40 Koin)")
 func _input(event):
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.x < 280 and joy_touch_idx == -1:
+			var p = event.position
+			if rect_shoot.has_point(p):
+				_on_shoot()
+				return
+			if rect_action.has_point(p):
+				_on_farm_action()
+				return
+			if rect_reload.has_point(p):
+				_start_reload()
+				return
+			if rect_seed.has_point(p):
+				_on_switch_seed()
+				return
+			if rect_upgrade.has_point(p):
+				_on_buy_upgrade()
+				return
+
+			if p.x < 250 and joy_touch_idx == -1:
 				joy_touch_idx = event.index
-			elif event.position.x >= 280 and event.position.x < 690 and look_touch_idx == -1:
+				_update_joystick(p)
+			elif p.x >= 250 and look_touch_idx == -1:
 				look_touch_idx = event.index
 		else:
 			if event.index == joy_touch_idx:
 				joy_touch_idx = -1
 				move_vec = Vector2.ZERO
+				joy_knob_pos = joy_center
 			elif event.index == look_touch_idx:
 				look_touch_idx = -1
 	elif event is InputEventScreenDrag:
 		if event.index == joy_touch_idx:
-			var diff = (event.position - joy_center) / 50.0
-			move_vec = diff.clamped(1.0)
+			_update_joystick(event.position)
 		elif event.index == look_touch_idx:
-			yaw -= event.relative.x * 0.005
-			pitch = clamp(pitch - event.relative.y * 0.005, -1.1, 1.1)
+			yaw -= event.relative.x * 0.0055
+			pitch = clamp(pitch - event.relative.y * 0.0055, -1.1, 1.1)
+
+func _update_joystick(touch_pos: Vector2):
+	var diff = touch_pos - joy_center
+	var clamped = diff.clamped(50.0)
+	joy_knob_pos = joy_center + clamped
+	move_vec = clamped / 50.0
 
 func _on_switch_seed():
 	selected_seed = 1 - selected_seed
-	btn_seed.text = "BIBIT: WORTEL" if selected_seed == 0 else "BIBIT: TOMAT"
+	if selected_seed == 0:
+		lbl_seed.text = "BIBIT: WORTEL"
+	else:
+		lbl_seed.text = "BIBIT: TOMAT"
+
+func _on_buy_upgrade():
+	if coins < 40:
+		lbl_hint.text = "Koin tidak cukup! Butuh 40 Koin."
+		return
+	coins -= 40
+	grow_speed_mult += 0.35
+	farm_hp = min(max_farm_hp, farm_hp + 20)
+	sfx_plant.play()
+	lbl_upgrade.text = "PUPUK Lv.%d (40)" % int(round((grow_speed_mult - 1.0) / 0.35) + 1)
+
+func _start_reload():
+	if is_reloading or ammo == max_ammo:
+		return
+	is_reloading = true
+	reload_timer = 1.15
+	sfx_plant.play()
 
 func _on_shoot():
 	if game_over:
 		get_tree().reload_current_scene()
 		return
+	if is_reloading:
+		return
+	if ammo <= 0:
+		_start_reload()
+		return
+
+	ammo -= 1
 	sfx_shoot.play()
-	gun_recoil = 0.12
+	gun_recoil = 0.13
 	flash_timer = 0.06
 	muzzle_flash.visible = true
 
 	var ray_orig = cam.global_transform.origin
 	var ray_dir = -cam.global_transform.basis.z
 	var best_idx = -1
-	var best_dist = 45.0
+	var best_dist = 48.0
+
 	for i in range(crows.size()):
 		var c_pos = crows[i].node.global_transform.origin
 		var to_c = c_pos - ray_orig
 		var proj = to_c.dot(ray_dir)
-		if proj > 0 and proj < best_dist:
+		if proj > 0.0 and proj < best_dist:
 			var perp = (to_c - ray_dir * proj).length()
-			if perp < 1.35:
+			if perp < 1.4:
 				best_dist = proj
 				best_idx = i
+
 	if best_idx != -1:
 		sfx_hit.play()
-		crows[best_idx].node.queue_free()
-		crows.remove(best_idx)
-		score += 10
+		crows[best_idx].hp -= gun_damage
+		if crows[best_idx].hp <= 0:
+			crows[best_idx].node.queue_free()
+			crows.remove(best_idx)
+			score += 10
+			coins += 5
+			crows_killed_in_wave += 1
+			if crows_killed_in_wave >= crows_per_wave:
+				wave_num += 1
+				crows_killed_in_wave = 0
+				crows_per_wave += 2
+				farm_hp = min(max_farm_hp, farm_hp + 15)
 
-func _get_nearest_plot():
-	var best = null
-	var min_d = 3.2
+	if ammo == 0:
+		_start_reload()
+
+func _get_aimed_plot():
+	var ray_orig = cam.global_transform.origin
+	var ray_dir = -cam.global_transform.basis.z
+	if ray_dir.y >= -0.04:
+		return null
+	var t = (0.1 - ray_orig.y) / ray_dir.y
+	if t <= 0.0 or t > 15.0:
+		return null
+	var hit = ray_orig + ray_dir * t
 	for p in plots:
-		var d = Vector2(player.translation.x - p.pos.x, player.translation.z - p.pos.z).length()
-		if d < min_d:
-			min_d = d
-			best = p
-	return best
+		if abs(hit.x - p.pos.x) <= 1.25 and abs(hit.z - p.pos.z) <= 1.25:
+			return p
+	return null
 
 func _on_farm_action():
-	var p = _get_nearest_plot()
+	if game_over:
+		return
+	var p = _get_aimed_plot()
 	if not p:
 		return
 	if p.state == 0:
@@ -253,71 +474,102 @@ func _on_farm_action():
 		p.node = null
 		p.state = 0
 		p.grow = 0.0
+		var reward_coins = 15 if p.type == 0 else 22
+		coins += reward_coins
 		crops_sold += 1
 		score += 25
 		sfx_plant.play()
 
 func _spawn_crow():
-	var side = -14.0 if randf() < 0.5 else 14.0
-	var pos = Vector3(side, rand_range(2.2, 4.5), rand_range(-10.0, 2.0))
+	var side = -14.5 if randf() < 0.5 else 14.5
+	var pos = Vector3(side, rand_range(2.2, 4.6), rand_range(-10.5, 2.0))
 	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(0.06, 0.06, 0.06))
 	if c_node:
-		crows.append({"node": c_node, "phase": randf() * 6.28})
+		var crow_hp = 1 if wave_num < 3 else 2
+		var crow_spd = 2.2 + min(1.8, wave_num * 0.15)
+		crows.append({
+			"node": c_node,
+			"phase": randf() * 6.28,
+			"hp": crow_hp,
+			"speed": crow_spd
+		})
 
-func _process(delta):
-	if game_over:
-		lbl_status.text = "GAME OVER! Kebun Hancur | Skor: %d (Tekan TEMBAK untuk ulang)" % score
-		return
+func _update_day_cycle(delta):
+	day_time = fmod(day_time + delta * 0.015, 1.0)
+	var sun_factor = 0.65 + 0.35 * sin(day_time * PI * 2.0)
+	if sun_light:
+		sun_light.light_energy = 0.75 + 0.45 * sun_factor
+	if world_env and world_env.environment:
+		var sky_col = Color(0.45 * sun_factor, 0.78 * sun_factor, 0.98 * sun_factor)
+		world_env.environment.background_color = sky_col
+		world_env.environment.fog_color = sky_col
 
+func _update_player_movement(delta):
 	player.rotation.y = yaw
 	cam.rotation.x = pitch
 	var forward = -player.global_transform.basis.z
 	var right = player.global_transform.basis.x
-	var vel = (forward * -move_vec.y + right * move_vec.x) * 6.0
-	player.translation.x = clamp(player.translation.x + vel.x * delta, -11.0, 11.0)
-	player.translation.z = clamp(player.translation.z + vel.z * delta, -10.0, 10.0)
+	var vel = (forward * -move_vec.y + right * move_vec.x) * 6.2
+	player.translation.x = clamp(player.translation.x + vel.x * delta, -12.0, 12.0)
+	player.translation.z = clamp(player.translation.z + vel.z * delta, -11.0, 11.0)
 
-	gun_recoil = max(0.0, gun_recoil - delta * 0.9)
+	if joy_knob_rect:
+		joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
+
+	gun_recoil = max(0.0, gun_recoil - delta * 0.95)
 	gun_holder.translation.z = -0.45 + gun_recoil
-	if flash_timer > 0:
+	if is_reloading:
+		gun_holder.rotation_degrees.x = -35.0
+	else:
+		gun_holder.rotation_degrees.x = 0.0
+
+	if flash_timer > 0.0:
 		flash_timer -= delta
-		if flash_timer <= 0:
+		if flash_timer <= 0.0:
 			muzzle_flash.visible = false
 
+func _update_crops(delta):
 	for p in plots:
 		if p.state == 1:
-			p.grow = min(1.0, p.grow + delta * 0.12)
+			var base_rate = 0.13 if p.type == 0 else 0.10
+			p.grow = min(1.0, p.grow + delta * base_rate * grow_speed_mult)
 			if p.node:
 				p.node.scale = Vector3.ONE * p.grow
 			if p.grow >= 1.0:
 				p.state = 2
 
-	var near_p = _get_nearest_plot()
-	if near_p:
-		if near_p.state == 0:
-			lbl_hint.text = "Dekat Petak: Tekan TANAM"
-			btn_action.text = "TANAM"
-		elif near_p.state == 1:
-			lbl_hint.text = "Tumbuh: %d%%" % int(near_p.grow * 100)
-			btn_action.text = "TUNGGU"
+	var aimed_p = _get_aimed_plot()
+	if aimed_p:
+		aim_marker.visible = true
+		aim_marker.translation = aimed_p.pos + Vector3(0, 0.06, 0)
+		if aimed_p.state == 0:
+			lbl_hint.text = "Petak Dibidik: Tekan TANAM"
+			lbl_action.text = "TANAM"
+		elif aimed_p.state == 1:
+			lbl_hint.text = "Tumbuh: %d%%" % int(aimed_p.grow * 100)
+			lbl_action.text = "TUNGGU"
 		else:
 			lbl_hint.text = "Siap Panen! Tekan PANEN"
-			btn_action.text = "PANEN"
+			lbl_action.text = "PANEN"
 	else:
-		lbl_hint.text = "Geser kiri: Jalan | Geser tengah: Kamera"
+		aim_marker.visible = false
+		lbl_action.text = "TANAM"
+		lbl_hint.text = "Arahkan titik kuning ke petak untuk menanam"
 
+func _update_crows(delta):
 	spawn_timer -= delta
-	if spawn_timer <= 0.0 and crows.size() < 6:
+	var max_active = min(8, 4 + wave_num)
+	if spawn_timer <= 0.0 and crows.size() < max_active:
 		_spawn_crow()
-		spawn_timer = max(1.4, 3.8 - score * 0.01)
+		spawn_timer = max(1.2, 3.6 - wave_num * 0.2)
 
 	for i in range(crows.size() - 1, -1, -1):
 		var c = crows[i]
-		c.phase += delta * 6.0
-		var target = Vector3(0, 0.8, -5.0)
+		c.phase += delta * 6.5
+		var target = Vector3(0, 0.75, -5.0)
 		var dir = (target - c.node.translation).normalized()
-		c.node.translation += dir * 2.4 * delta
-		c.node.translation.y += sin(c.phase) * 0.8 * delta
+		c.node.translation += dir * c.speed * delta
+		c.node.translation.y += sin(c.phase) * 0.75 * delta
 		c.node.look_at(target, Vector3.UP)
 		c.node.rotate_object_local(Vector3.UP, PI)
 		if c.node.translation.distance_to(target) < 1.3:
@@ -325,6 +577,29 @@ func _process(delta):
 			c.node.queue_free()
 			crows.remove(i)
 			if farm_hp <= 0:
+				farm_hp = 0
 				game_over = true
 
-	lbl_status.text = "HP Kebun: %d | Skor: %d | Panen: %d" % [farm_hp, score, crops_sold]
+func _process(delta):
+	if game_over:
+		lbl_status.text = "GAME OVER! Kebun Hancur | Skor: %d" % score
+		lbl_wave.text = "Tekan tombol TEMBAK untuk bermain lagi"
+		return
+
+	if is_reloading:
+		reload_timer -= delta
+		if reload_timer <= 0.0:
+			is_reloading = false
+			ammo = max_ammo
+
+	_update_day_cycle(delta)
+	_update_player_movement(delta)
+	_update_crops(delta)
+	_update_crows(delta)
+
+	lbl_status.text = "HP Kebun: %d/%d | Koin: %d | Skor: %d" % [farm_hp, max_farm_hp, coins, score]
+	lbl_wave.text = "Wave: %d (%d/%d) | Panen: %d" % [wave_num, crows_killed_in_wave, crows_per_wave, crops_sold]
+	if is_reloading:
+		lbl_ammo.text = "Peluru: RELOAD..."
+	else:
+		lbl_ammo.text = "Peluru: %d/%d" % [ammo, max_ammo]
