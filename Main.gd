@@ -50,6 +50,7 @@ var max_ammo = 6
 var reload_timer = 0.0
 var is_reloading = false
 var shoot_cooldown = 0.0
+var action_cooldown = 0.0
 
 var spawn_timer = 2.0
 var gun_recoil = 0.0
@@ -343,21 +344,21 @@ func _setup_world():
 			var aabb = m_node.mesh.get_aabb()
 			var fit = 7.8 / max(0.001, aabb.size.y)
 			barn.scale = Vector3(fit, fit, fit)
-			barn.translation.y = -aabb.position.y * fit
+			barn.translation.y = (-aabb.position.y * fit) - 0.85
 		else:
 			barn.scale = Vector3(6.2, 6.2, 6.2)
-			barn.translation.y = 3.2
+			barn.translation.y = 2.35
 		_make_double_sided(barn)
 
 	var barn_lamp = OmniLight.new()
-	barn_lamp.translation = Vector3(0, 3.2, -21.0)
+	barn_lamp.translation = Vector3(0, 2.8, -21.0)
 	barn_lamp.light_color = Color(1.0, 0.90, 0.70)
-	barn_lamp.light_energy = 1.3
+	barn_lamp.light_energy = 1.2
 	barn_lamp.omni_range = 10.0
 	root_node.add_child(barn_lamp)
 
 	for i in range(-5, 6):
-		if i != 0:
+		if abs(i) > 1:
 			_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, -13.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
 		_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, 12.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
 
@@ -383,12 +384,12 @@ func _setup_world():
 
 	aim_marker = MeshInstance.new()
 	var am_mesh = CubeMesh.new()
-	am_mesh.size = Vector3(2.35, 0.04, 2.35)
+	am_mesh.size = Vector3(2.28, 0.03, 2.28)
 	aim_marker.mesh = am_mesh
 	var am_mat = SpatialMaterial.new()
 	am_mat.flags_unshaded = true
 	am_mat.flags_transparent = true
-	am_mat.albedo_color = Color(1.0, 0.92, 0.2, 0.45)
+	am_mat.albedo_color = Color(1.0, 0.92, 0.2, 0.50)
 	aim_marker.material_override = am_mat
 	aim_marker.visible = false
 	root_node.add_child(aim_marker)
@@ -822,11 +823,12 @@ func _get_aimed_plot():
 	return null
 
 func _on_farm_action():
-	if game_state != "PLAYING":
+	if game_state != "PLAYING" or action_cooldown > 0.0:
 		return
 	var p = _get_aimed_plot()
 	if not p:
 		return
+	action_cooldown = 0.30
 	if p.state == 0:
 		p.state = 1
 		p.grow = 0.25
@@ -888,6 +890,9 @@ func _process(delta):
 
 	if shoot_cooldown > 0.0:
 		shoot_cooldown -= delta
+	if action_cooldown > 0.0:
+		action_cooldown -= delta
+
 
 	if is_reloading:
 		reload_timer -= delta
@@ -926,6 +931,9 @@ func _process(delta):
 
 	player.translation.x = next_x
 	player.translation.z = next_z
+	player.translation.y = 1.65
+	joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
+
 
 	# Ketinggian karakter langsung naik tepat saat menginjak undakan hijau teras Barn (z = -15.2)
 	var target_eye_y = 1.65
@@ -961,7 +969,8 @@ func _process(delta):
 	var aimed_p = _get_aimed_plot()
 	if aimed_p:
 		aim_marker.visible = true
-		aim_marker.translation = aimed_p.pos + Vector3(0, 0.06, 0)
+		aim_marker.translation = aimed_p.pos + Vector3(0, 0.08, 0)
+
 		lbl_action.text = "TANAM" if aimed_p.state == 0 else ("TUNGGU" if aimed_p.state == 1 else "PANEN")
 		lbl_hint.text = "Petak Dibidik" if aimed_p.state == 0 else ("Tumbuh: %d%%" % int(aimed_p.grow * 100) if aimed_p.state == 1 else "Siap Panen!")
 	else:
