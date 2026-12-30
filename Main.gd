@@ -349,26 +349,15 @@ func _setup_world():
 			barn.translation.y = 3.2
 		_make_double_sided(barn)
 
-	# Lantai kayu tipis pas di ambang pintu Barn + undakan masuk
-	_make_box_mesh(Vector3(0, 0.11, -21.0), Vector3(7.6, 0.22, 7.2), Color(0.45, 0.30, 0.18))
-	_make_box_mesh(Vector3(0, 0.06, -17.0), Vector3(3.2, 0.12, 1.0), Color(0.52, 0.36, 0.22))
-
-	# Dinding interior ruangan Barn yang rapi + lampu gantung
-	_make_box_mesh(Vector3(-3.55, 1.9, -21.0), Vector3(0.25, 3.6, 7.0), Color(0.48, 0.22, 0.18))
-	_make_box_mesh(Vector3(3.55, 1.9, -21.0), Vector3(0.25, 3.6, 7.0), Color(0.48, 0.22, 0.18))
-	_make_box_mesh(Vector3(0, 1.9, -24.35), Vector3(7.2, 3.6, 0.25), Color(0.48, 0.22, 0.18))
-	_make_box_mesh(Vector3(-2.45, 1.9, -17.55), Vector3(2.2, 3.6, 0.25), Color(0.48, 0.22, 0.18))
-	_make_box_mesh(Vector3(2.45, 1.9, -17.55), Vector3(2.2, 3.6, 0.25), Color(0.48, 0.22, 0.18))
-
 	var barn_lamp = OmniLight.new()
-	barn_lamp.translation = Vector3(0, 3.1, -21.0)
-	barn_lamp.light_color = Color(1.0, 0.88, 0.65)
-	barn_lamp.light_energy = 1.4
-	barn_lamp.omni_range = 9.0
+	barn_lamp.translation = Vector3(0, 3.2, -21.0)
+	barn_lamp.light_color = Color(1.0, 0.90, 0.70)
+	barn_lamp.light_energy = 1.3
+	barn_lamp.omni_range = 10.0
 	root_node.add_child(barn_lamp)
 
 	for i in range(-5, 6):
-		if abs(i) > 1:
+		if i != 0:
 			_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, -13.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
 		_add_glb(res_fence, root_node, Vector3(i * 3.0, 0, 12.5), Vector3.ZERO, Vector3(1.15, 1.15, 1.15))
 
@@ -532,7 +521,7 @@ func _setup_hud():
 	_make_touch_box(hud_layer, rect_reload, Color(0.75, 0.52, 0.15, 0.85), "RELOAD")
 	lbl_seed = _make_touch_box(hud_layer, rect_seed, Color(0.2, 0.25, 0.35, 0.85), "BIBIT: WORTEL")
 	lbl_upgrade = _make_touch_box(hud_layer, rect_upgrade, Color(0.35, 0.22, 0.55, 0.85), "PUPUK (40 Koin)")
-	lbl_turret = _make_touch_box(hud_layer, rect_turret, Color(0.18, 0.45, 0.62, 0.85), "TURRET 0/4 (80)")
+	lbl_turret = _make_touch_box(hud_layer, rect_turret, Color(0.18, 0.45, 0.62, 0.85), "TURRET 0/4 (250)")
 
 func _setup_title_menu():
 	title_layer = CanvasLayer.new()
@@ -783,12 +772,11 @@ func _damage_crow(idx: int):
 
 func _on_shoot():
 	if game_state == "GAMEOVER":
-		farm_hp = 100
-		_save_game()
-		get_tree().reload_current_scene()
+		_reset_save_data()
 		return
 	if is_reloading or shoot_cooldown > 0.0:
 		return
+
 	if ammo <= 0:
 		_start_reload()
 		return
@@ -913,28 +901,41 @@ func _process(delta):
 	var right = player.global_transform.basis.x
 	var vel = (forward * -move_vec.y + right * move_vec.x) * 6.2
 
-	var next_x = clamp(player.translation.x + vel.x * delta, -12.5, 12.5)
-	var next_z = clamp(player.translation.z + vel.z * delta, -23.6, 10.5)
+	var prev_x = player.translation.x
+	var prev_z = player.translation.z
+	var next_x = clamp(prev_x + vel.x * delta, -12.5, 12.5)
+	var next_z = clamp(prev_z + vel.z * delta, -23.8, 10.5)
 
-	# Pembatas pagar belakang kebun & dinding Barn (hanya bisa lewat pintu tengah x: -1.25 s/d 1.25)
-	if next_z < -13.2:
-		if next_z > -17.9:
-			next_x = clamp(next_x, -1.25, 1.25)
-		else:
-			next_x = clamp(next_x, -3.0, 3.0)
-			if next_z > -18.1 and abs(next_x) > 1.25:
-				next_z = -18.1
+	# 1. Pagar belakang kebun di z = -13.5 (hanya celah tengah x: -1.35 s/d 1.35 yang terbuka)
+	if (prev_z >= -13.5 and next_z < -13.5) or (prev_z <= -13.5 and next_z > -13.5):
+		if abs(next_x) > 1.35:
+			next_z = prev_z
+
+	# 2. Area luar teras & dinding Barn (z < -15.0)
+	if next_z < -15.0:
+		next_x = clamp(next_x, -3.4, 3.4)
+
+	# 3. Dinding depan Barn & pintu masuk di z = -17.6 (pintu hanya x: -1.15 s/d 1.15)
+	if (prev_z >= -17.6 and next_z < -17.6) or (prev_z <= -17.6 and next_z > -17.6):
+		if abs(next_x) > 1.15:
+			next_z = prev_z
+
+	# 4. Dinding samping dalam Barn (x = -3.4 dan 3.4) supaya tidak tembus jendela/tembok
+	if next_z < -17.6:
+		next_x = clamp(next_x, -3.2, 3.2)
 
 	player.translation.x = next_x
 	player.translation.z = next_z
 
+	# Ketinggian karakter langsung naik tepat saat menginjak undakan hijau teras Barn (z = -15.2)
 	var target_eye_y = 1.65
-	if player.translation.z < -16.8:
-		target_eye_y = 1.87
-	player.translation.y = lerp(player.translation.y, target_eye_y, delta * 12.0)
+	if player.translation.z < -15.0:
+		var climb = clamp((-15.0 - player.translation.z) / 0.8, 0.0, 1.0)
+		target_eye_y = 1.65 + climb * 0.65
+	player.translation.y = lerp(player.translation.y, target_eye_y, delta * 14.0)
 	joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
 
-	var in_barn = (player.translation.z < -17.8 and abs(player.translation.x) <= 3.1)
+	var in_barn = (player.translation.z < -17.6 and abs(player.translation.x) <= 3.3)
 	if in_barn:
 		barn_heal_cd -= delta
 		if barn_heal_cd <= 0.0 and farm_hp < max_farm_hp:
