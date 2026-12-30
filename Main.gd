@@ -1,4 +1,4 @@
-extends SceneTree
+extends Spatial
 
 var root_node: Spatial
 var player: Spatial
@@ -39,9 +39,8 @@ var res_crow = load("res://assets/Crow.glb")
 var res_carrot = load("res://assets/Carrot.glb")
 var res_tomato = load("res://assets/Tomato.glb")
 
-func _init():
-	root_node = Spatial.new()
-	get_root().add_child(root_node)
+func _ready():
+	root_node = self
 	_setup_audio()
 	_setup_world()
 	_setup_player()
@@ -67,6 +66,7 @@ func _add_glb(packed, parent, pos, rot_deg = Vector3.ZERO, scl = Vector3.ONE):
 	inst.scale = scl
 	parent.add_child(inst)
 	return inst
+
 func _setup_world():
 	var light = DirectionalLight.new()
 	light.rotation_degrees = Vector3(-55, 35, 0)
@@ -200,7 +200,7 @@ func _on_switch_seed():
 
 func _on_shoot():
 	if game_over:
-		get_root().get_tree().reload_current_scene()
+		get_tree().reload_current_scene()
 		return
 	sfx_shoot.play()
 	gun_recoil = 0.14
@@ -264,10 +264,10 @@ func _spawn_crow():
 	if c_node:
 		crows.append({"node": c_node, "phase": randf() * 6.28})
 
-func _idle(delta):
+func _process(delta):
 	if game_over:
 		lbl_status.text = "GAME OVER! Kebun Hancur | Skor: %d (Tekan TEMBAK untuk ulang)" % score
-		return false
+		return
 
 	player.rotation.y = yaw
 	cam.rotation.x = pitch
@@ -328,4 +328,3 @@ func _idle(delta):
 				game_over = true
 
 	lbl_status.text = "HP Kebun: %d | Skor: %d | Panen: %d" % [farm_hp, score, crops_sold]
-	return false
