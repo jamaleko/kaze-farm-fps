@@ -14,6 +14,7 @@ var crows = []
 var clouds = []
 var hit_sparks = []
 
+var game_state = "TITLE"
 var yaw = 0.0
 var pitch = 0.0
 var move_vec = Vector2.ZERO
@@ -38,12 +39,16 @@ var ammo = 6
 var max_ammo = 6
 var reload_timer = 0.0
 var is_reloading = false
+var shoot_cooldown = 0.0
 
 var spawn_timer = 2.0
 var gun_recoil = 0.0
 var flash_timer = 0.0
 var day_time = 0.15
-var game_over = false
+
+var hud_layer: CanvasLayer
+var title_layer: CanvasLayer
+var pause_layer: CanvasLayer
 
 var lbl_status: Label
 var lbl_wave: Label
@@ -73,13 +78,37 @@ var res_tomato = load("res://assets/Tomato.glb")
 
 func _ready():
 	randomize()
+	get_tree().set_auto_accept_quit(false)
 	root_node = self
 	_setup_audio()
 	_setup_environment()
 	_setup_world()
 	_setup_scenery()
 	_setup_player()
-	_setup_ui()
+	_setup_hud()
+	_setup_title_menu()
+	_setup_pause_menu()
+	_set_state("TITLE")
+
+func _notification(what):
+	if what == MainLoop.NOTIFICATION_WM_GO_BACK_REQUEST or what == MainLoop.NOTIFICATION_WM_QUIT_REQUEST:
+		if game_state == "PLAYING":
+			_set_state("PAUSED")
+		elif game_state == "PAUSED":
+			_set_state("PLAYING")
+
+func _set_state(new_state: String):
+	game_state = new_state
+	joy_touch_idx = -1
+	look_touch_idx = -1
+	move_vec = Vector2.ZERO
+	joy_knob_pos = joy_center
+	if title_layer:
+		title_layer.visible = (game_state == "TITLE")
+	if pause_layer:
+		pause_layer.visible = (game_state == "PAUSED")
+	if hud_layer:
+		hud_layer.visible = (game_state == "PLAYING" or game_state == "GAMEOVER")
 
 func _setup_audio():
 	sfx_shoot = AudioStreamPlayer.new()
@@ -114,8 +143,8 @@ func _setup_environment():
 	env.ambient_light_energy = 0.85
 	env.fog_enabled = true
 	env.fog_color = Color(0.72, 0.89, 0.98)
-	env.fog_depth_begin = 30.0
-	env.fog_depth_end = 85.0
+	env.fog_depth_begin = 32.0
+	env.fog_depth_end = 90.0
 	world_env.environment = env
 	root_node.add_child(world_env)
 
@@ -135,6 +164,15 @@ func _add_glb(packed, parent, pos, rot_deg = Vector3.ZERO, scl = Vector3.ONE):
 	inst.scale = scl
 	parent.add_child(inst)
 	return inst
+
+func _find_first_mesh(node: Node) -> MeshInstance:
+	if node is MeshInstance and node.mesh != null:
+		return node
+	for child in node.get_children():
+		var found = _find_first_mesh(child)
+		if found != null:
+			return found
+	return null
 
 func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
 	var mi = MeshInstance.new()
@@ -179,7 +217,18 @@ func _setup_world():
 	path_mesh.translation = Vector3(0, 0.012, -3.5)
 	root_node.add_child(path_mesh)
 
-	_add_glb(res_barn, root_node, Vector3(0, 0, -18.5), Vector3(0, 0, 0), Vector3(1.8, 1.8, 1.8))
+	var barn = _add_glb(res_barn, root_node, Vector3(0, 0, -19.5), Vector3(0, 0, 0), Vector3(1.0, 1.0, 1.0))
+	if barn != null:
+		var m_node = _find_first_mesh(barn)
+		if m_node != null:
+			var sz_y = m_node.mesh.get_aabb().size.y
+			if sz_y > 0.0001:
+				var fit = 7.5 / sz_y
+				barn.scale = Vector3(fit, fit, fit)
+			else:
+				barn.scale = Vector3(6.0, 6.0, 6.0)
+		else:
+			barn.scale = Vector3(6.0, 6.0, 6.0)
 
 	for i in range(-5, 6):
 		if abs(i) > 0:
@@ -237,7 +286,6 @@ func _setup_world():
 	aim_marker.material_override = am_mat
 	aim_marker.visible = false
 	root_node.add_child(aim_marker)
-
 func _spawn_tree(pos: Vector3, scale_h: float):
 	var trunk_h = 2.2 * scale_h
 	_make_box_mesh(pos + Vector3(0, trunk_h * 0.5, 0), Vector3(0.55, trunk_h, 0.55), Color(0.42, 0.26, 0.14))
@@ -261,7 +309,7 @@ func _setup_scenery():
 
 	var tree_spots = [
 		Vector3(-19, 0, -16), Vector3(19, 0, -16), Vector3(-21, 0, -5), Vector3(21, 0, -4),
-		Vector3(-20, 0, 7), Vector3(20, 0, 8), Vector3(-14, 0, -22), Vector3(14, 0, -22),
+		Vector3(-20, 0, 7), Vector3(20, 0, 8), Vector3(-14, 0, -23), Vector3(14, 0, -23),
 		Vector3(-25, 0, -12), Vector3(25, 0, -11), Vector3(-18, 0, 16), Vector3(18, 0, 16),
 		Vector3(-8, 0, 18), Vector3(9, 0, 18), Vector3(-26, 0, 2), Vector3(26, 0, 3)
 	]
@@ -303,6 +351,7 @@ func _setup_scenery():
 		c_node.add_child(top_puff)
 
 		clouds.append({"node": c_node, "speed": rand_range(0.6, 1.3)})
+
 func _setup_player():
 	player = Spatial.new()
 	player.translation = Vector3(0, 1.65, 5.5)
@@ -334,20 +383,20 @@ func _setup_player():
 	muzzle_flash.visible = false
 	gun_holder.add_child(muzzle_flash)
 
-func _make_touch_box(cl, r: Rect2, col: Color, txt: String) -> Label:
+func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
 	var border = ColorRect.new()
 	border.rect_position = r.position - Vector2(2, 2)
 	border.rect_size = r.size + Vector2(4, 4)
 	border.color = Color(1, 1, 1, 0.35)
 	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(border)
+	parent.add_child(border)
 
 	var panel = ColorRect.new()
 	panel.rect_position = r.position
 	panel.rect_size = r.size
 	panel.color = col
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(panel)
+	parent.add_child(panel)
 
 	var lbl = Label.new()
 	lbl.text = txt
@@ -356,77 +405,171 @@ func _make_touch_box(cl, r: Rect2, col: Color, txt: String) -> Label:
 	lbl.align = Label.ALIGN_CENTER
 	lbl.valign = Label.VALIGN_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(lbl)
+	parent.add_child(lbl)
 	return lbl
 
-func _setup_ui():
-	var cl = CanvasLayer.new()
-	root_node.add_child(cl)
+func _setup_hud():
+	hud_layer = CanvasLayer.new()
+	root_node.add_child(hud_layer)
 
 	var top_bar = ColorRect.new()
 	top_bar.rect_position = Vector2(10, 8)
 	top_bar.rect_size = Vector2(450, 62)
 	top_bar.color = Color(0.08, 0.1, 0.14, 0.55)
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(top_bar)
+	hud_layer.add_child(top_bar)
 
 	lbl_status = Label.new()
 	lbl_status.rect_position = Vector2(18, 12)
 	lbl_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(lbl_status)
+	hud_layer.add_child(lbl_status)
 
 	lbl_wave = Label.new()
 	lbl_wave.rect_position = Vector2(18, 32)
 	lbl_wave.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(lbl_wave)
+	hud_layer.add_child(lbl_wave)
 
 	lbl_ammo = Label.new()
 	lbl_ammo.rect_position = Vector2(18, 50)
 	lbl_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(lbl_ammo)
+	hud_layer.add_child(lbl_ammo)
 
 	lbl_hint = Label.new()
-	lbl_hint.rect_position = Vector2(230, 442)
+	lbl_hint.rect_position = Vector2(227, 442)
 	lbl_hint.rect_size = Vector2(400, 26)
 	lbl_hint.align = Label.ALIGN_CENTER
 	lbl_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(lbl_hint)
+	hud_layer.add_child(lbl_hint)
 
 	var cross_h = ColorRect.new()
 	cross_h.rect_size = Vector2(14, 2)
 	cross_h.rect_position = Vector2(420, 239)
 	cross_h.color = Color(1, 1, 0.2, 0.95)
 	cross_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(cross_h)
+	hud_layer.add_child(cross_h)
 
 	var cross_v = ColorRect.new()
 	cross_v.rect_size = Vector2(2, 14)
 	cross_v.rect_position = Vector2(426, 233)
 	cross_v.color = Color(1, 1, 0.2, 0.95)
 	cross_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(cross_v)
+	hud_layer.add_child(cross_v)
 
 	var joy_bg = ColorRect.new()
 	joy_bg.rect_size = Vector2(116, 116)
 	joy_bg.rect_position = joy_center - Vector2(58, 58)
 	joy_bg.color = Color(1, 1, 1, 0.18)
 	joy_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(joy_bg)
+	hud_layer.add_child(joy_bg)
 
 	joy_knob_rect = ColorRect.new()
 	joy_knob_rect.rect_size = Vector2(40, 40)
 	joy_knob_rect.rect_position = joy_center - Vector2(20, 20)
 	joy_knob_rect.color = Color(1, 1, 1, 0.55)
 	joy_knob_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cl.add_child(joy_knob_rect)
+	hud_layer.add_child(joy_knob_rect)
 
-	_make_touch_box(cl, rect_shoot, Color(0.85, 0.22, 0.2, 0.82), "TEMBAK")
-	lbl_action = _make_touch_box(cl, rect_action, Color(0.2, 0.68, 0.28, 0.82), "TANAM")
-	_make_touch_box(cl, rect_reload, Color(0.75, 0.52, 0.15, 0.82), "RELOAD")
-	lbl_seed = _make_touch_box(cl, rect_seed, Color(0.2, 0.25, 0.35, 0.82), "BIBIT: WORTEL")
-	lbl_upgrade = _make_touch_box(cl, rect_upgrade, Color(0.35, 0.22, 0.55, 0.82), "PUPUK (40 Koin)")
+	_make_touch_box(hud_layer, rect_shoot, Color(0.85, 0.22, 0.2, 0.85), "TEMBAK")
+	lbl_action = _make_touch_box(hud_layer, rect_action, Color(0.2, 0.68, 0.28, 0.85), "TANAM")
+	_make_touch_box(hud_layer, rect_reload, Color(0.75, 0.52, 0.15, 0.85), "RELOAD")
+	lbl_seed = _make_touch_box(hud_layer, rect_seed, Color(0.2, 0.25, 0.35, 0.85), "BIBIT: WORTEL")
+	lbl_upgrade = _make_touch_box(hud_layer, rect_upgrade, Color(0.35, 0.22, 0.55, 0.85), "PUPUK (40 Koin)")
+
+func _setup_title_menu():
+	title_layer = CanvasLayer.new()
+	root_node.add_child(title_layer)
+
+	var bg = ColorRect.new()
+	bg.rect_size = Vector2(854, 480)
+	bg.color = Color(0.08, 0.14, 0.20, 0.75)
+	title_layer.add_child(bg)
+
+	var ttl = Label.new()
+	ttl.text = "KAZE FARM: CROW SIEGE"
+	ttl.rect_position = Vector2(227, 105)
+	ttl.rect_size = Vector2(400, 45)
+	ttl.align = Label.ALIGN_CENTER
+	ttl.valign = Label.VALIGN_CENTER
+	title_layer.add_child(ttl)
+
+	var sub = Label.new()
+	sub.text = "Tanam & Lindungi Kebun dari Serangan Gagak!"
+	sub.rect_position = Vector2(227, 150)
+	sub.rect_size = Vector2(400, 30)
+	sub.align = Label.ALIGN_CENTER
+	sub.valign = Label.VALIGN_CENTER
+	title_layer.add_child(sub)
+
+	var btn_start = Button.new()
+	btn_start.text = "MULAI GAME"
+	btn_start.rect_position = Vector2(317, 210)
+	btn_start.rect_size = Vector2(220, 52)
+	btn_start.connect("pressed", self, "_on_start_game")
+	title_layer.add_child(btn_start)
+
+	var btn_exit = Button.new()
+	btn_exit.text = "KELUAR GAME"
+	btn_exit.rect_position = Vector2(317, 280)
+	btn_exit.rect_size = Vector2(220, 52)
+	btn_exit.connect("pressed", self, "_on_quit_game")
+	title_layer.add_child(btn_exit)
+
+func _setup_pause_menu():
+	pause_layer = CanvasLayer.new()
+	root_node.add_child(pause_layer)
+
+	var bg = ColorRect.new()
+	bg.rect_size = Vector2(854, 480)
+	bg.color = Color(0.05, 0.08, 0.12, 0.80)
+	pause_layer.add_child(bg)
+
+	var ttl = Label.new()
+	ttl.text = "GAME DIJEDA (PAUSE)"
+	ttl.rect_position = Vector2(277, 100)
+	ttl.rect_size = Vector2(300, 40)
+	ttl.align = Label.ALIGN_CENTER
+	ttl.valign = Label.VALIGN_CENTER
+	pause_layer.add_child(ttl)
+
+	var btn_resume = Button.new()
+	btn_resume.text = "LANJUTKAN"
+	btn_resume.rect_position = Vector2(317, 160)
+	btn_resume.rect_size = Vector2(220, 48)
+	btn_resume.connect("pressed", self, "_on_resume_game")
+	pause_layer.add_child(btn_resume)
+
+	var btn_restart = Button.new()
+	btn_restart.text = "ULANGI GAME"
+	btn_restart.rect_position = Vector2(317, 225)
+	btn_restart.rect_size = Vector2(220, 48)
+	btn_restart.connect("pressed", self, "_on_restart_game")
+	pause_layer.add_child(btn_restart)
+
+	var btn_menu = Button.new()
+	btn_menu.text = "MENU UTAMA"
+	btn_menu.rect_position = Vector2(317, 290)
+	btn_menu.rect_size = Vector2(220, 48)
+	btn_menu.connect("pressed", self, "_on_back_to_title")
+	pause_layer.add_child(btn_menu)
+
+func _on_start_game():
+	_set_state("PLAYING")
+
+func _on_resume_game():
+	_set_state("PLAYING")
+
+func _on_restart_game():
+	get_tree().reload_current_scene()
+
+func _on_back_to_title():
+	get_tree().reload_current_scene()
+
+func _on_quit_game():
+	get_tree().quit()
 
 func _input(event):
+	if game_state != "PLAYING" and game_state != "GAMEOVER":
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var p = event.position
@@ -511,15 +654,16 @@ func _spawn_hit_spark(pos: Vector3):
 		hit_sparks.append({"node": sp, "vel": v, "life": 0.45})
 
 func _on_shoot():
-	if game_over:
+	if game_state == "GAMEOVER":
 		get_tree().reload_current_scene()
 		return
-	if is_reloading:
+	if is_reloading or shoot_cooldown > 0.0:
 		return
 	if ammo <= 0:
 		_start_reload()
 		return
 
+	shoot_cooldown = 0.25
 	ammo -= 1
 	sfx_shoot.play()
 	gun_recoil = 0.13
@@ -560,7 +704,6 @@ func _on_shoot():
 
 	if ammo == 0:
 		_start_reload()
-
 func _get_aimed_plot():
 	var ray_orig = cam.global_transform.origin
 	var ray_dir = -cam.global_transform.basis.z
@@ -576,7 +719,7 @@ func _get_aimed_plot():
 	return null
 
 func _on_farm_action():
-	if game_over:
+	if game_state != "PLAYING":
 		return
 	var p = _get_aimed_plot()
 	if not p:
@@ -699,18 +842,23 @@ func _update_crows(delta):
 		c.node.rotate_object_local(Vector3.UP, PI)
 		c.node.rotate_object_local(Vector3.FORWARD, sin(c.phase) * 0.25)
 		if c.node.translation.distance_to(target) < 1.3:
-			farm_hp -= 10
+			farm_hp = max(0, farm_hp - 10)
 			c.node.queue_free()
 			crows.remove(i)
 			if farm_hp <= 0:
-				farm_hp = 0
-				game_over = true
+				_set_state("GAMEOVER")
 
 func _process(delta):
-	if game_over:
-		lbl_status.text = "GAME OVER! Kebun Hancur | Skor: %d" % score
-		lbl_wave.text = "Tekan tombol TEMBAK untuk bermain lagi"
+	_update_scenery_motion(delta)
+
+	if game_state != "PLAYING":
+		if game_state == "GAMEOVER":
+			lbl_status.text = "GAME OVER! Kebun Hancur | Skor: %d" % score
+			lbl_wave.text = "Tekan tombol TEMBAK untuk bermain lagi"
 		return
+
+	if shoot_cooldown > 0.0:
+		shoot_cooldown -= delta
 
 	if is_reloading:
 		reload_timer -= delta
@@ -718,7 +866,6 @@ func _process(delta):
 			is_reloading = false
 			ammo = max_ammo
 
-	_update_scenery_motion(delta)
 	_update_player_movement(delta)
 	_update_crops(delta)
 	_update_crows(delta)
