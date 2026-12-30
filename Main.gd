@@ -304,6 +304,20 @@ func _make_double_sided(node: Node):
 	for child in node.get_children():
 		_make_double_sided(child)
 
+func _clean_barn_interior(node: Node):
+	var low_name = node.name.to_lower()
+	if "door" in low_name or "window" in low_name or "glass" in low_name or "plane" in low_name:
+		node.queue_free()
+		return
+	if node is MeshInstance and node.mesh != null:
+		var aabb = node.mesh.get_aabb()
+		var sz = aabb.size
+		if sz.x > 0.4 and sz.y > 0.4 and sz.z > 0.05 and sz.z < 0.8 and sz.x < 3.2 and sz.y < 3.2:
+			node.queue_free()
+			return
+	for child in node.get_children():
+		_clean_barn_interior(child)
+
 func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
 	var mi = MeshInstance.new()
 	var cm = CubeMesh.new()
@@ -348,6 +362,7 @@ func _setup_world():
 		else:
 			barn.scale = Vector3(6.2, 6.2, 6.2)
 			barn.translation.y = 2.35
+		_clean_barn_interior(barn)
 		_make_double_sided(barn)
 
 	var barn_lamp = OmniLight.new()
@@ -368,19 +383,19 @@ func _setup_world():
 
 	var soil_mat = SpatialMaterial.new()
 	soil_mat.albedo_color = Color(0.36, 0.22, 0.12)
-	for r in range(2):
-		for c in range(3):
-			var p_pos = Vector3((c - 1) * 4.5, 0.05, -3.2 - r * 3.8)
-			if c == 1:
-				p_pos.x = 3.6 if r == 0 else -3.6
-			var box = MeshInstance.new()
-			var cm = CubeMesh.new()
-			cm.size = Vector3(2.2, 0.1, 2.2)
-			box.mesh = cm
-			box.material_override = soil_mat
-			box.translation = p_pos
-			root_node.add_child(box)
-			plots.append({"pos": p_pos, "state": 0, "grow": 0.0, "type": 0, "node": null})
+	var plot_coords = [
+		Vector3(-5.8, 0.05, -3.2), Vector3(-3.0, 0.05, -3.2), Vector3(3.0, 0.05, -3.2),
+		Vector3(5.8, 0.05, -3.2), Vector3(-4.4, 0.05, -7.2), Vector3(4.4, 0.05, -7.2)
+	]
+	for p_pos in plot_coords:
+		var box = MeshInstance.new()
+		var cm = CubeMesh.new()
+		cm.size = Vector3(2.2, 0.1, 2.2)
+		box.mesh = cm
+		box.material_override = soil_mat
+		box.translation = p_pos
+		root_node.add_child(box)
+		plots.append({"pos": p_pos, "state": 0, "grow": 0.0, "type": 0, "node": null})
 
 	aim_marker = MeshInstance.new()
 	var am_mesh = CubeMesh.new()
