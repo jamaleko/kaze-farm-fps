@@ -52,14 +52,19 @@ jobs:
 
       - name: Download Godot 3.5.3 & Export Templates
         run: |
-          wget -q https://github.com
-          unzip -q Godot_v3.5.3-stable_linux_headless.64.zip
+          HOST="github.com"
+          REPO="godotengine/godot/releases/download/3.5.3-stable"
+          BIN_ZIP="Godot_v3.5.3-stable_linux_headless.64.zip"
+          TPL_ZIP="Godot_v3.5.3-stable_export_templates.tpz"
+
+          curl -fSL "https://${HOST}/${REPO}/${BIN_ZIP}" -o "${BIN_ZIP}"
+          unzip -q "${BIN_ZIP}"
           mv Godot_v3.5.3-stable_linux_headless.64 /usr/local/bin/godot
           chmod +x /usr/local/bin/godot
 
           mkdir -p ~/.local/share/godot/templates/3.5.3.stable
-          wget -q https://github.com
-          unzip -q Godot_v3.5.3-stable_export_templates.tpz
+          curl -fSL "https://${HOST}/${REPO}/${TPL_ZIP}" -o "${TPL_ZIP}"
+          unzip -q "${TPL_ZIP}"
           mv templates/* ~/.local/share/godot/templates/3.5.3.stable/
 
       - name: Setup Debug Keystore
