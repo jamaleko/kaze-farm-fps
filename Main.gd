@@ -104,14 +104,14 @@ var lbl_airstrike: Label
 var lbl_victory_stats: Label
 var joy_knob_rect: ColorRect
 
-var rect_shoot = Rect2(705, 325, 130, 80)
-var rect_action = Rect2(705, 235, 130, 75)
-var rect_reload = Rect2(575, 340, 115, 65)
-var rect_airstrike = Rect2(575, 260, 115, 65)
-var rect_seed = Rect2(675, 15, 160, 42)
-var rect_upgrade = Rect2(675, 64, 160, 42)
-var rect_turret = Rect2(675, 113, 160, 42)
-var rect_gun = Rect2(675, 162, 160, 42)
+var rect_shoot = Rect2(705, 330, 130, 80)
+var rect_action = Rect2(705, 242, 130, 75)
+var rect_reload = Rect2(598, 355, 96, 52)
+var rect_airstrike = Rect2(598, 294, 96, 52)
+var rect_seed = Rect2(702, 12, 135, 32)
+var rect_upgrade = Rect2(702, 48, 135, 32)
+var rect_turret = Rect2(702, 84, 135, 32)
+var rect_gun = Rect2(702, 120, 135, 32)
 
 var sfx_shoot: AudioStreamPlayer
 var sfx_hit: AudioStreamPlayer
@@ -272,7 +272,9 @@ func _load_game():
 		if st > 0:
 			var packed = res_carrot if plots[i].type == 0 else res_tomato
 			var sc = max(0.25, plots[i].grow)
-			plots[i].node = _add_glb(packed, root_node, plots[i].pos + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(sc, sc, sc))
+			var y_off = 0.28 if st == 2 else 0.05
+			plots[i].node = _add_glb(packed, root_node, plots[i].pos + Vector3(0, y_off, 0), Vector3.ZERO, Vector3(sc, sc, sc))
+			_tint_crop(plots[i].node, plots[i].type)
 
 	var saved_bplots = parsed.get("barn_plots", [])
 	for j in range(min(barn_plots.size(), saved_bplots.size())):
@@ -285,7 +287,8 @@ func _load_game():
 			barn_plots[j].node = null
 		if bst > 0:
 			var bsc = max(0.25, barn_plots[j].grow)
-			barn_plots[j].node = _add_glb(res_carrot, barn_secret_root, barn_plots[j].pos + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(bsc, bsc, bsc))
+			var by_off = 0.28 if bst == 2 else 0.05
+			barn_plots[j].node = _add_glb(res_carrot, barn_secret_root, barn_plots[j].pos + Vector3(0, by_off, 0), Vector3.ZERO, Vector3(bsc, bsc, bsc))
 			_tint_crow(barn_plots[j].node, Color(0.85, 0.25, 1.0))
 
 func _reset_save_data():
@@ -578,7 +581,6 @@ func _setup_barn_secret_room():
 	purple_lamp.omni_range = 8.0
 	barn_secret_root.add_child(purple_lamp)
 
-	# Meja Peti Misteri di tengah belakang dalam Barn
 	_make_box_mesh(mystery_box_pos + Vector3(0, 0.45, 0), Vector3(1.5, 0.9, 1.0), Color(0.32, 0.16, 0.45), Vector3.ZERO, barn_secret_root)
 	var chest_top = _make_box_mesh(mystery_box_pos + Vector3(0, 1.02, 0), Vector3(0.95, 0.35, 0.65), Color(1.0, 0.80, 0.15), Vector3.ZERO, barn_secret_root)
 	if chest_top.material_override is SpatialMaterial:
@@ -586,7 +588,6 @@ func _setup_barn_secret_room():
 		chest_top.material_override.emission = Color(0.85, 0.65, 0.10)
 		chest_top.material_override.emission_energy = 0.6
 
-	# 2 Petak Tanam Kristal Khusus di sisi kiri & kanan dalam Barn
 	var bsoil_mat = SpatialMaterial.new()
 	bsoil_mat.albedo_color = Color(0.28, 0.14, 0.38)
 	var bcoords = [Vector3(-2.1, 0.05, -20.5), Vector3(2.1, 0.05, -20.5)]
@@ -666,6 +667,7 @@ func _setup_player():
 	muzzle_flash.visible = false
 	gun_holder.add_child(muzzle_flash)
 
+
 func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
 	var panel = Panel.new()
 	panel.rect_position = r.position
@@ -674,27 +676,30 @@ func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
 
 	var sb = StyleBoxFlat.new()
 	sb.bg_color = col
-	sb.corner_radius_top_left = 14
-	sb.corner_radius_top_right = 14
-	sb.corner_radius_bottom_left = 14
-	sb.corner_radius_bottom_right = 14
+	sb.corner_radius_top_left = 10
+	sb.corner_radius_top_right = 10
+	sb.corner_radius_bottom_left = 10
+	sb.corner_radius_bottom_right = 10
 	sb.border_width_left = 2
 	sb.border_width_top = 2
 	sb.border_width_right = 2
-	sb.border_width_bottom = 4
+	sb.border_width_bottom = 3
 	sb.border_color = Color(1.0, 1.0, 1.0, 0.55)
 	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.40)
-	sb.shadow_size = 4
-	sb.shadow_offset = Vector2(0, 3)
+	sb.shadow_size = 3
+	sb.shadow_offset = Vector2(0, 2)
 	panel.add_stylebox_override("panel", sb)
 	parent.add_child(panel)
 
+	var f_scale = 0.85 if r.size.y < 60 else 1.0
 	var lbl = Label.new()
 	lbl.text = txt
 	lbl.rect_position = r.position
-	lbl.rect_size = r.size
+	lbl.rect_size = r.size / f_scale
+	lbl.rect_scale = Vector2(f_scale, f_scale)
 	lbl.align = Label.ALIGN_CENTER
 	lbl.valign = Label.VALIGN_CENTER
+	lbl.clip_text = true
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(lbl)
 	return lbl
@@ -748,11 +753,11 @@ func _setup_hud():
 	_make_touch_box(hud_layer, rect_shoot, Color(0.85, 0.22, 0.2, 0.85), "TEMBAK")
 	lbl_action = _make_touch_box(hud_layer, rect_action, Color(0.2, 0.68, 0.28, 0.85), "TANAM")
 	_make_touch_box(hud_layer, rect_reload, Color(0.75, 0.52, 0.15, 0.85), "RELOAD")
-	lbl_airstrike = _make_touch_box(hud_layer, rect_airstrike, Color(0.85, 0.35, 0.10, 0.85), "AIRSTRIKE (0)")
+	lbl_airstrike = _make_touch_box(hud_layer, rect_airstrike, Color(0.85, 0.35, 0.10, 0.85), "BOM (0)")
 	lbl_seed = _make_touch_box(hud_layer, rect_seed, Color(0.2, 0.25, 0.35, 0.85), "BIBIT: WORTEL")
 	lbl_upgrade = _make_touch_box(hud_layer, rect_upgrade, Color(0.35, 0.22, 0.55, 0.85), "PUPUK Lv.1 (80)")
 	lbl_turret = _make_touch_box(hud_layer, rect_turret, Color(0.18, 0.45, 0.62, 0.85), "TURRET 0/4 (400)")
-	lbl_gun = _make_touch_box(hud_layer, rect_gun, Color(0.62, 0.24, 0.24, 0.85), "SENJATA Lv.1 (150)")
+	lbl_gun = _make_touch_box(hud_layer, rect_gun, Color(0.62, 0.24, 0.24, 0.85), "GUN Lv.1 (150)")
 
 func _setup_title_menu():
 	title_layer = CanvasLayer.new()
@@ -878,7 +883,6 @@ func _setup_victory_menu():
 	btn_exit.rect_size = Vector2(280, 46)
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	victory_layer.add_child(btn_exit)
-
 func _on_start_game():
 	_set_state("PLAYING")
 
@@ -1008,9 +1012,9 @@ func _refresh_gun_label():
 	if not lbl_gun:
 		return
 	if gun_lv >= MAX_GUN_LV:
-		lbl_gun.text = "SENJATA MAX (Lv.5)"
+		lbl_gun.text = "GUN MAX (Lv.5)"
 	else:
-		lbl_gun.text = "SENJATA Lv.%d (%d)" % [gun_lv, GUN_COSTS[gun_lv - 1]]
+		lbl_gun.text = "GUN Lv.%d (%d)" % [gun_lv, GUN_COSTS[gun_lv - 1]]
 
 func _on_buy_gun():
 	if gun_lv >= MAX_GUN_LV:
@@ -1162,6 +1166,47 @@ func _tint_crow(node: Node, col: Color, glow_energy = 0.85):
 				node.set_surface_material(s, dup)
 	for child in node.get_children():
 		_tint_crow(child, col, glow_energy)
+
+func _tint_crop(node: Node, crop_type: int):
+	if not node:
+		return
+	var body_col = Color(1.0, 0.45, 0.08) if crop_type == 0 else Color(0.96, 0.16, 0.14)
+	var leaf_col = Color(0.18, 0.82, 0.22)
+	var meshes = []
+	var stack = [node]
+	while stack.size() > 0:
+		var cur = stack.pop_back()
+		for ch in cur.get_children():
+			stack.append(ch)
+		if cur is MeshInstance and cur.mesh != null:
+			meshes.append(cur)
+
+	var max_y = -999.0
+	for m in meshes:
+		var top_y = m.translation.y + m.mesh.get_aabb().end.y
+		if top_y > max_y:
+			max_y = top_y
+
+	for m in meshes:
+		var scount = m.mesh.get_surface_count()
+		var m_top = m.translation.y + m.mesh.get_aabb().end.y
+		var m_bot = m.translation.y + m.mesh.get_aabb().position.y
+		for s in range(scount):
+			var mat = m.get_active_material(s)
+			var dup = mat.duplicate() if mat is SpatialMaterial else SpatialMaterial.new()
+			var mname = dup.resource_name.to_lower()
+			var is_leaf = ("leaf" in mname or "green" in mname or "stem" in mname or "top" in mname)
+			if not is_leaf:
+				if scount > 1:
+					is_leaf = (s == scount - 1)
+				elif meshes.size() > 1:
+					is_leaf = (m_top >= max_y - 0.05 and m_bot > 0.15)
+			var col = leaf_col if is_leaf else body_col
+			dup.albedo_color = col
+			dup.emission_enabled = true
+			dup.emission = col
+			dup.emission_energy = 0.55
+			m.set_surface_material(s, dup)
 
 func _damage_crow(idx: int, dmg = 1):
 	if idx < 0 or idx >= crows.size():
@@ -1328,6 +1373,7 @@ func _on_farm_action():
 		p.type = selected_seed
 		var packed = res_carrot if selected_seed == 0 else res_tomato
 		p.node = _add_glb(packed, root_node, p.pos + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(0.25, 0.25, 0.25))
+		_tint_crop(p.node, selected_seed)
 		sfx_plant.play()
 		_save_game()
 	elif p.state == 2:
@@ -1538,6 +1584,7 @@ func _process(delta):
 		if flash_timer <= 0.0:
 			muzzle_flash.visible = false
 
+	var bob_offset = sin(OS.get_ticks_msec() * 0.005) * 0.05
 	for p in plots:
 		if p.state == 1:
 			var base_rate = 0.08 if p.type == 0 else 0.06
@@ -1546,6 +1593,9 @@ func _process(delta):
 				p.node.scale = Vector3.ONE * p.grow
 			if p.grow >= 1.0:
 				p.state = 2
+		elif p.state == 2 and p.node:
+			p.node.translation.y = p.pos.y + 0.30 + bob_offset
+			p.node.rotation_degrees.y += 75.0 * delta
 
 	if barn_secret_unlocked:
 		for bp in barn_plots:
@@ -1555,6 +1605,9 @@ func _process(delta):
 					bp.node.scale = Vector3.ONE * bp.grow
 				if bp.grow >= 1.0:
 					bp.state = 2
+			elif bp.state == 2 and bp.node:
+				bp.node.translation.y = bp.pos.y + 0.30 + bob_offset
+				bp.node.rotation_degrees.y += 75.0 * delta
 
 	var is_swarm = (day_num >= 7 and not is_night and phase_timer < 110.0 and phase_timer > 45.0)
 	var is_boss_day = (day_num == MAX_DAYS and not is_night and not is_endless_mode)
@@ -1622,7 +1675,7 @@ func _process(delta):
 				_set_state("GAMEOVER")
 
 	if lbl_airstrike:
-		lbl_airstrike.text = "AIRSTRIKE (%d)" % airstrike_charges
+		lbl_airstrike.text = "BOM (%d)" % airstrike_charges
 	var day_txt = ("Hari %d (Endless)" % day_num) if is_endless_mode else ("Hari %d/%d" % [day_num, MAX_DAYS])
 	lbl_phase.text = ("%s | MALAM: %d dtk" if is_night else "%s | SIANG: %d dtk") % [day_txt, int(ceil(phase_timer))]
 	lbl_status.text = "HP Kebun: %d/%d | Koin: %d | Skor: %d" % [farm_hp, max_farm_hp, coins, score]
