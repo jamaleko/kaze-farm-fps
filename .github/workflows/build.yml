@@ -57,16 +57,14 @@ jobs:
           unzip -q ~/.local/share/godot/templates/3.5.3.stable/android_source.zip -d android/build
           touch android/build/.gdignore
 
-          # Aktifkan Custom Build & izin Internet di export_presets.cfg
-          if [ -f export_presets.cfg ]; then
-            sed -i 's/custom_build\/use_custom_build=false/custom_build\/use_custom_build=true/g' export_presets.cfg
-            sed -i 's/permissions\/internet=false/permissions\/internet=true/g' export_presets.cfg
-          fi
-
           mkdir -p android/build/assets
           if [ -f ad_banner.html ]; then
             cp ad_banner.html android/build/assets/ad_banner.html
           fi
+
+          # Cari nama Activity utama dari AndroidManifest.xml
+          MAIN_ACT=$(grep -B 5 "android.intent.category.LAUNCHER" android/build/AndroidManifest.xml | grep "android:name" | sed -E 's/.*android:name="([^"]+)".*/\1/' | head -n 1)
+          echo "Detected Launcher Activity: ${MAIN_ACT}"
 
           cat << 'EOF' > android/build/src/com/godot/game/GodotApp.java
           package com.godot.game;
@@ -82,6 +80,7 @@ jobs:
           import android.util.TypedValue;
           import android.view.Gravity;
           import android.view.View;
+          import android.view.ViewGroup;
           import android.webkit.WebResourceRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
@@ -111,8 +110,19 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
+                  getWindow().getDecorView().post(new Runnable() {
+                      @Override
+                      public void run() {
+                          initBannerOverlay();
+                      }
+                  });
+              }
+
+              private void initBannerOverlay() {
+                  if (adView != null) return;
+
                   adView = new WebView(this);
-                  adView.setBackgroundColor(Color.TRANSPARENT);
+                  adView.setBackgroundColor(Color.BLACK);
                   adView.setVerticalScrollBarEnabled(false);
                   adView.setHorizontalScrollBarEnabled(false);
                   adView.setFocusable(false);
@@ -156,14 +166,18 @@ jobs:
                   FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(wPx, hPx);
                   params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
 
-                  addContentView(adView, params);
-                  adView.bringToFront();
+                  ViewGroup content = findViewById(android.R.id.content);
+                  if (content != null) {
+                      content.addView(adView, params);
+                      adView.bringToFront();
+                  }
 
                   loadBannerFromAssets();
                   adHandler.postDelayed(refreshRunnable, REFRESH_INTERVAL);
               }
 
               private void loadBannerFromAssets() {
+                  if (adView == null) return;
                   try {
                       InputStream is = getAssets().open("ad_banner.html");
                       BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"));
@@ -182,6 +196,9 @@ jobs:
               @Override
               protected void onResume() {
                   super.onResume();
+                  if (adView != null) {
+                      adView.bringToFront();
+                  }
                   adHandler.removeCallbacks(refreshRunnable);
                   adHandler.postDelayed(refreshRunnable, REFRESH_INTERVAL);
               }
@@ -202,8 +219,6 @@ jobs:
               }
           }
           EOF
-
-
 
       - name: Setup Debug Keystore & Godot Editor Settings
         run: |
