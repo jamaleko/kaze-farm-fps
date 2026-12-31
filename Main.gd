@@ -1,5 +1,7 @@
 extends Spatial
 
+const DEV_START_DAY_5 = true
+
 var root_node: Spatial
 var player: Spatial
 var cam: Camera
@@ -79,6 +81,7 @@ var is_reloading = false
 var shoot_cooldown = 0.0
 var action_cooldown = 0.0
 var ui_cooldown = 0.0
+var hint_lock_timer = 0.0
 
 var spawn_timer = 2.0
 var gun_recoil = 0.0
@@ -93,6 +96,7 @@ var victory_layer: CanvasLayer
 var lbl_status: Label
 var lbl_wave: Label
 var lbl_ammo: Label
+var lbl_buffs: Label
 var lbl_phase: Label
 var lbl_hint: Label
 var lbl_action: Label
@@ -141,6 +145,13 @@ func _ready():
 	_setup_pause_menu()
 	_setup_victory_menu()
 	_load_game()
+	if DEV_START_DAY_5:
+		day_num = 5
+		is_night = true
+		phase_timer = NIGHT_DURATION
+		coins = max(coins, 2500)
+		barn_secret_unlocked = true
+		spins_left = MAX_SPINS_PER_NIGHT
 	_sync_barn_secret_state()
 	_apply_phase_visuals()
 	_set_state("TITLE")
@@ -568,7 +579,6 @@ func _setup_world():
 	_make_box_mesh(Vector3(11.2, 0.45, -10.5), Vector3(1.1, 0.9, 1.1), Color(0.52, 0.33, 0.16))
 	_make_box_mesh(Vector3(12.4, 0.45, -10.2), Vector3(1.1, 0.9, 1.1), Color(0.48, 0.30, 0.14))
 	obstacles.append(Rect2(10.3, -11.4, 3.0, 2.0))
-
 func _setup_barn_secret_room():
 	barn_secret_root = Spatial.new()
 	barn_secret_root.visible = false
@@ -667,7 +677,6 @@ func _setup_player():
 	muzzle_flash.visible = false
 	gun_holder.add_child(muzzle_flash)
 
-
 func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
 	var panel = Panel.new()
 	panel.rect_position = r.position
@@ -719,6 +728,10 @@ func _setup_hud():
 	lbl_ammo = Label.new()
 	lbl_ammo.rect_position = Vector2(16, 50)
 	hud_layer.add_child(lbl_ammo)
+
+	lbl_buffs = Label.new()
+	lbl_buffs.rect_position = Vector2(16, 70)
+	hud_layer.add_child(lbl_buffs)
 
 	lbl_phase = Label.new()
 	lbl_phase.rect_position = Vector2(287, 10)
@@ -883,6 +896,7 @@ func _setup_victory_menu():
 	btn_exit.rect_size = Vector2(280, 46)
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	victory_layer.add_child(btn_exit)
+
 func _on_start_game():
 	_set_state("PLAYING")
 
@@ -1029,6 +1043,7 @@ func _on_buy_gun():
 	ammo = max_ammo
 	is_reloading = false
 	sfx_plant.play()
+	hint_lock_timer = 3.0
 	lbl_hint.text = "Senjata Lv.%d! Damage: %d | Peluru: %d" % [gun_lv, gun_damage, max_ammo]
 	_save_game()
 
@@ -1094,13 +1109,16 @@ func _on_spin_mystery_box():
 	if not barn_secret_unlocked or not is_night:
 		return
 	if spins_left <= 0:
+		hint_lock_timer = 3.0
 		lbl_hint.text = "Jatah Spin Malam Ini Habis (0/3)! Tunggu Besok Malam"
 		return
 	if coins < SPIN_COST:
+		hint_lock_timer = 3.0
 		lbl_hint.text = "Koin kurang! Spin Peti butuh %d Koin" % SPIN_COST
 		return
 	coins -= SPIN_COST
 	spins_left -= 1
+	hint_lock_timer = 4.0
 	sfx_plant.play()
 	var roll = randi() % 4
 	if roll == 0:
@@ -1119,14 +1137,17 @@ func _on_spin_mystery_box():
 
 func _on_use_airstrike():
 	if game_state != "PLAYING" or airstrike_charges <= 0:
-		lbl_hint.text = "Tidak ada stok Airstrike! Putar Peti Misteri di Barn saat Malam"
+		hint_lock_timer = 3.0
+		lbl_hint.text = "Tidak ada stok BOM! Putar Peti Misteri di Barn saat Malam"
 		return
 	if is_night or crows.size() == 0:
-		lbl_hint.text = "Airstrike hanya bisa dipakai saat Siang & ada Gagak!"
+		hint_lock_timer = 3.0
+		lbl_hint.text = "BOM hanya bisa dipakai saat Siang & ada Gagak!"
 		return
 	airstrike_charges -= 1
+	hint_lock_timer = 3.5
 	sfx_shoot.play()
-	lbl_hint.text = "AIRSTRIKE DILUNCURKAN! LANGIT TERBAKAR!"
+	lbl_hint.text = "BOM AIRSTRIKE DILUNCURKAN! LANGIT TERBAKAR!"
 	for i in range(crows.size() - 1, -1, -1):
 		_damage_crow(i, 20)
 	_save_game()
@@ -1317,27 +1338,27 @@ func _get_aimed_barn_plot():
 		return null
 	var ray_orig = cam.global_transform.origin
 	var ray_dir = -cam.global_transform.basis.z
-	if ray_dir.y >= -0.04:
+	if ray_dir.y >= -0.02:
 		return null
 	var t = (0.1 - ray_orig.y) / ray_dir.y
-	if t <= 0.0 or t > 8.0:
+	if t <= 0.0 or t > 12.0:
 		return null
 	var hit = ray_orig + ray_dir * t
 	for bp in barn_plots:
-		if abs(hit.x - bp.pos.x) <= 0.95 and abs(hit.z - bp.pos.z) <= 0.95:
+		if abs(hit.x - bp.pos.x) <= 1.25 and abs(hit.z - bp.pos.z) <= 1.25:
 			return bp
 	return null
 
 func _is_near_mystery_box() -> bool:
 	if not barn_secret_unlocked:
 		return false
-	return player.translation.distance_to(Vector3(mystery_box_pos.x, 1.65, mystery_box_pos.z)) <= 2.6
+	var to_box = Vector3(mystery_box_pos.x, 1.1, mystery_box_pos.z) - cam.global_transform.origin
+	if to_box.length() > 3.2:
+		return false
+	var ray_dir = -cam.global_transform.basis.z
+	return to_box.normalized().dot(ray_dir) > 0.72
 func _on_farm_action():
 	if game_state != "PLAYING" or action_cooldown > 0.0:
-		return
-	if _is_near_mystery_box():
-		action_cooldown = 0.35
-		_on_spin_mystery_box()
 		return
 	var bp = _get_aimed_barn_plot()
 	if bp:
@@ -1358,9 +1379,15 @@ func _on_farm_action():
 			bp.grow = 0.0
 			crops_sold += 1
 			score += 100
+			hint_lock_timer = 3.0
 			sfx_plant.play()
 			lbl_hint.text = "Panen Tanaman Kristal! +250 Koin!"
 			_save_game()
+		return
+
+	if _is_near_mystery_box():
+		action_cooldown = 0.35
+		_on_spin_mystery_box()
 		return
 
 	var p = _get_aimed_plot()
@@ -1522,6 +1549,8 @@ func _process(delta):
 		action_cooldown -= delta
 	if ui_cooldown > 0.0:
 		ui_cooldown -= delta
+	if hint_lock_timer > 0.0:
+		hint_lock_timer -= delta
 
 	if is_reloading:
 		reload_timer -= delta
@@ -1614,29 +1643,36 @@ func _process(delta):
 
 	var aimed_bp = _get_aimed_barn_plot()
 	var aimed_p = _get_aimed_plot()
-	if _is_near_mystery_box():
-		aim_marker.visible = false
-		lbl_action.text = "SPIN (%d)" % SPIN_COST if is_night else "TERKUNCI"
-		lbl_hint.text = ("Peti Misteri: Spin %d/3 (250 Koin)" % spins_left) if is_night else "Peti Misteri hanya aktif saat Malam Hari!"
-	elif aimed_bp:
+	var near_box = (aimed_bp == null and _is_near_mystery_box())
+
+	if aimed_bp:
 		aim_marker.visible = true
 		aim_marker.translation = aimed_bp.pos + Vector3(0, 0.08, 0)
 		lbl_action.text = "TANAM" if aimed_bp.state == 0 else ("TUNGGU" if aimed_bp.state == 1 else "PANEN")
-		lbl_hint.text = "Tanam Kristal Ungu (250 Koin)" if aimed_bp.state == 0 else ("Kristal Tumbuh: %d%%" % int(aimed_bp.grow * 100) if aimed_bp.state == 1 else "Kristal Siap Panen (+250 Koin)!")
+	elif near_box:
+		aim_marker.visible = false
+		lbl_action.text = "SPIN (%d)" % SPIN_COST if is_night else "TERKUNCI"
 	elif aimed_p:
 		aim_marker.visible = true
 		aim_marker.translation = aimed_p.pos + Vector3(0, 0.08, 0)
 		lbl_action.text = "TANAM" if aimed_p.state == 0 else ("TUNGGU" if aimed_p.state == 1 else "PANEN")
-		lbl_hint.text = "Petak Dibidik" if aimed_p.state == 0 else ("Tumbuh: %d%%" % int(aimed_p.grow * 100) if aimed_p.state == 1 else ("Siap Panen! (BONUS 2x SWARM)" if is_swarm else "Siap Panen!"))
 	else:
 		aim_marker.visible = false
 		lbl_action.text = "TANAM"
-		if is_boss_day and not boss_defeated:
+
+	if hint_lock_timer <= 0.0:
+		if aimed_bp:
+			lbl_hint.text = "Tanam Kristal Ungu (250 Koin)" if aimed_bp.state == 0 else ("Kristal Tumbuh: %d%%" % int(aimed_bp.grow * 100) if aimed_bp.state == 1 else "Kristal Siap Panen (+250 Koin)!")
+		elif near_box:
+			lbl_hint.text = ("Peti Misteri: Spin %d/3 (250 Koin)" % spins_left) if is_night else "Peti Misteri hanya aktif saat Malam Hari!"
+		elif aimed_p:
+			lbl_hint.text = "Petak Dibidik" if aimed_p.state == 0 else ("Tumbuh: %d%%" % int(aimed_p.grow * 100) if aimed_p.state == 1 else ("Siap Panen! (BONUS 2x SWARM)" if is_swarm else "Siap Panen!"))
+		elif is_boss_day and not boss_defeated:
 			lbl_hint.text = "PERINGATAN BOSS: KALAHKAN RAJA GAGAK!"
 		elif is_swarm:
 			lbl_hint.text = "EVENT SERBUAN KAWANAN! Koin Panen 2x Lipat!"
 		elif in_barn and barn_secret_unlocked:
-			lbl_hint.text = "Ruang Rahasia Barn Terbuka! Cek Peti & Petak Ungu"
+			lbl_hint.text = "Ruang Rahasia Barn! Arahkan kursor ke Peti / Petak Ungu"
 		else:
 			lbl_hint.text = "Di Dalam Barn (HP Kebun Pulih)" if in_barn else "Arahkan titik kuning ke petak untuk menanam"
 
@@ -1676,6 +1712,16 @@ func _process(delta):
 
 	if lbl_airstrike:
 		lbl_airstrike.text = "BOM (%d)" % airstrike_charges
+	if lbl_buffs:
+		var active_list = []
+		if buff_explosive_ammo:
+			active_list.append("PELURU API")
+		if buff_turret_overclock:
+			active_list.append("TURRET 2x")
+		if buff_shield_fence:
+			active_list.append("PERISAI 50%")
+		lbl_buffs.text = ("BUFF: " + ", ".join(active_list)) if active_list.size() > 0 else "BUFF: Tidak ada"
+
 	var day_txt = ("Hari %d (Endless)" % day_num) if is_endless_mode else ("Hari %d/%d" % [day_num, MAX_DAYS])
 	lbl_phase.text = ("%s | MALAM: %d dtk" if is_night else "%s | SIANG: %d dtk") % [day_txt, int(ceil(phase_timer))]
 	lbl_status.text = "HP Kebun: %d/%d | Koin: %d | Skor: %d" % [farm_hp, max_farm_hp, coins, score]
