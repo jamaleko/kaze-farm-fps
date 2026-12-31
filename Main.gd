@@ -11,12 +11,14 @@ var aim_marker: MeshInstance
 var sun_light: DirectionalLight
 var world_env: WorldEnvironment
 var sky_res: ProceduralSky
+var shield_dome: MeshInstance
 
 var plots = []
 var barn_plots = []
 var crows = []
 var dying_crows = []
 var hit_sparks = []
+var vfx_blasts = []
 var clouds = []
 var turret_nodes = []
 var obstacles = []
@@ -70,9 +72,9 @@ var spins_left = 3
 const MAX_SPINS_PER_NIGHT = 3
 const SPIN_COST = 250
 var airstrike_charges = 0
-var buff_explosive_ammo = false
-var buff_turret_overclock = false
-var buff_shield_fence = false
+var buff_fire_lv = 0
+var buff_turret_lv = 0
+var buff_shield_lv = 0
 
 var ammo = 6
 var max_ammo = 6
@@ -82,6 +84,7 @@ var shoot_cooldown = 0.0
 var action_cooldown = 0.0
 var ui_cooldown = 0.0
 var hint_lock_timer = 0.0
+var shake_timer = 0.0
 
 var spawn_timer = 2.0
 var gun_recoil = 0.0
@@ -150,8 +153,7 @@ func _ready():
 		is_night = true
 		phase_timer = NIGHT_DURATION
 		coins = max(coins, 2500)
-		barn_secret_unlocked = true
-		spins_left = MAX_SPINS_PER_NIGHT
+		barn_secret_unlocked = false
 	_sync_barn_secret_state()
 	_apply_phase_visuals()
 	_set_state("TITLE")
@@ -215,9 +217,9 @@ func _save_game():
 		"barn_secret_unlocked": barn_secret_unlocked,
 		"spins_left": spins_left,
 		"airstrike_charges": airstrike_charges,
-		"buff_explosive_ammo": buff_explosive_ammo,
-		"buff_turret_overclock": buff_turret_overclock,
-		"buff_shield_fence": buff_shield_fence,
+		"buff_fire_lv": buff_fire_lv,
+		"buff_turret_lv": buff_turret_lv,
+		"buff_shield_lv": buff_shield_lv,
 		"plots": plot_data,
 		"barn_plots": bplot_data
 	}
@@ -261,9 +263,9 @@ func _load_game():
 	barn_secret_unlocked = bool(parsed.get("barn_secret_unlocked", day_num >= 5))
 	spins_left = int(parsed.get("spins_left", MAX_SPINS_PER_NIGHT))
 	airstrike_charges = int(parsed.get("airstrike_charges", 0))
-	buff_explosive_ammo = bool(parsed.get("buff_explosive_ammo", false))
-	buff_turret_overclock = bool(parsed.get("buff_turret_overclock", false))
-	buff_shield_fence = bool(parsed.get("buff_shield_fence", false))
+	buff_fire_lv = int(parsed.get("buff_fire_lv", 0))
+	buff_turret_lv = int(parsed.get("buff_turret_lv", 0))
+	buff_shield_lv = int(parsed.get("buff_shield_lv", 0))
 
 	_refresh_pupuk_label()
 	_refresh_turret_label()
@@ -427,7 +429,6 @@ func _make_noise_tex(base_col: Color, var_amt: float) -> ImageTexture:
 	var tex = ImageTexture.new()
 	tex.create_from_image(img, Texture.FLAG_REPEAT)
 	return tex
-
 func _decorate_inside_fence():
 	var grass_tuft_cols = [Color(0.18, 0.56, 0.18), Color(0.32, 0.74, 0.24), Color(0.24, 0.64, 0.20)]
 	var flower_cols = [Color(1.0, 0.85, 0.15), Color(0.95, 0.30, 0.25), Color(1.0, 1.0, 0.95)]
@@ -571,6 +572,22 @@ func _setup_world():
 	root_node.add_child(aim_marker)
 	_decorate_inside_fence()
 
+	# Kubah Energi Perisai Kebun 3D (aktif saat siang jika buff_shield_lv > 0)
+	shield_dome = MeshInstance.new()
+	var s_mesh = SphereMesh.new()
+	s_mesh.radius = 8.2
+	s_mesh.height = 6.5
+	shield_dome.mesh = s_mesh
+	var s_mat = SpatialMaterial.new()
+	s_mat.flags_unshaded = true
+	s_mat.flags_transparent = true
+	s_mat.params_cull_mode = SpatialMaterial.CULL_DISABLED
+	s_mat.albedo_color = Color(0.15, 0.78, 1.0, 0.22)
+	shield_dome.material_override = s_mat
+	shield_dome.translation = Vector3(0.0, 0.2, -5.0)
+	shield_dome.visible = false
+	root_node.add_child(shield_dome)
+
 	_make_box_mesh(Vector3(-11.5, 0.45, -10.5), Vector3(1.6, 0.9, 1.2), Color(0.88, 0.76, 0.25))
 	_make_box_mesh(Vector3(-10.1, 0.40, -10.8), Vector3(1.3, 0.8, 1.1), Color(0.82, 0.70, 0.22), Vector3(0, 15, 0))
 	_make_box_mesh(Vector3(-10.8, 1.15, -10.6), Vector3(1.3, 0.7, 1.1), Color(0.90, 0.78, 0.28))
@@ -615,6 +632,9 @@ func _sync_barn_secret_state():
 	if day_num >= 5 and not barn_secret_unlocked:
 		barn_secret_unlocked = true
 		spins_left = MAX_SPINS_PER_NIGHT
+		hint_lock_timer = 6.5
+		if lbl_hint:
+			lbl_hint.text = "MALAM KE-5: RUANG RAHASIA DI DALAM BARN TERBUKA!"
 	if barn_secret_root:
 		barn_secret_root.visible = barn_secret_unlocked
 
@@ -896,7 +916,6 @@ func _setup_victory_menu():
 	btn_exit.rect_size = Vector2(280, 46)
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	victory_layer.add_child(btn_exit)
-
 func _on_start_game():
 	_set_state("PLAYING")
 
@@ -1089,7 +1108,7 @@ func _build_turret_unit():
 	barrel.translation = Vector3(0, 0, -0.35)
 	head.add_child(barrel)
 
-	turret_nodes.append({"base": base, "head": head})
+	turret_nodes.append({"base": base, "head": head, "barrel_mat": bmat})
 	turret_count += 1
 
 func _on_buy_turret():
@@ -1118,21 +1137,22 @@ func _on_spin_mystery_box():
 		return
 	coins -= SPIN_COST
 	spins_left -= 1
-	hint_lock_timer = 4.0
+	hint_lock_timer = 4.5
 	sfx_plant.play()
 	var roll = randi() % 4
 	if roll == 0:
 		airstrike_charges += 1
-		lbl_hint.text = "HADIAH SPIN: +1 BOM AIRSTRIKE! (Sisa Spin: %d/3)" % spins_left
+		lbl_hint.text = "HADIAH SPIN: +1 BOM AIRSTRIKE! (Total: %d BOM)" % airstrike_charges
 	elif roll == 1:
-		buff_explosive_ammo = true
-		lbl_hint.text = "HADIAH SPIN: PELURU API LEDAK (Siang Besok)!"
+		buff_fire_lv = min(3, buff_fire_lv + 1)
+		lbl_hint.text = "HADIAH SPIN: PELURU API Lv.%d (Siang Besok)!" % buff_fire_lv
 	elif roll == 2:
-		buff_turret_overclock = true
-		lbl_hint.text = "HADIAH SPIN: TURRET OVERCLOCK 2x (Siang Besok)!"
+		buff_turret_lv = min(3, buff_turret_lv + 1)
+		lbl_hint.text = "HADIAH SPIN: TURRET OVERCLOCK Lv.%d (Siang Besok)!" % buff_turret_lv
 	else:
-		buff_shield_fence = true
-		lbl_hint.text = "HADIAH SPIN: PERISAI KEBUN 50%% DMG (Siang Besok)!"
+		buff_shield_lv = min(3, buff_shield_lv + 1)
+		var pct = 50 if buff_shield_lv == 1 else (75 if buff_shield_lv == 2 else 90)
+		lbl_hint.text = "HADIAH SPIN: PERISAI KEBUN %d%% Lv.%d (Siang Besok)!" % [pct, buff_shield_lv]
 	_save_game()
 
 func _on_use_airstrike():
@@ -1146,11 +1166,30 @@ func _on_use_airstrike():
 		return
 	airstrike_charges -= 1
 	hint_lock_timer = 3.5
+	shake_timer = 0.65
 	sfx_shoot.play()
 	lbl_hint.text = "BOM AIRSTRIKE DILUNCURKAN! LANGIT TERBAKAR!"
+	for k in range(14):
+		var bpos = Vector3(rand_range(-12.0, 12.0), rand_range(2.0, 6.5), rand_range(-11.0, 4.0))
+		_spawn_blast_vfx(bpos, Color(1.0, 0.38, 0.08), 2.4, 0.65)
 	for i in range(crows.size() - 1, -1, -1):
 		_damage_crow(i, 20)
 	_save_game()
+func _spawn_blast_vfx(pos: Vector3, col: Color, max_rad = 1.6, dur = 0.45):
+	var mi = MeshInstance.new()
+	var sm = SphereMesh.new()
+	sm.radius = 0.35
+	sm.height = 0.70
+	mi.mesh = sm
+	var mat = SpatialMaterial.new()
+	mat.flags_unshaded = true
+	mat.flags_transparent = true
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.85)
+	mi.material_override = mat
+	mi.translation = pos
+	root_node.add_child(mi)
+	vfx_blasts.append({"node": mi, "mat": mat, "life": dur, "max_life": dur, "max_scale": max_rad / 0.35})
+
 func _start_reload():
 	if is_reloading or ammo == max_ammo:
 		return
@@ -1309,16 +1348,18 @@ func _on_shoot():
 
 	if best_idx != -1:
 		var hit_center = crows[best_idx].node.global_transform.origin
-		var total_dmg = gun_damage + (1 if buff_explosive_ammo else 0)
+		var active_fire = (not is_night and buff_fire_lv > 0)
+		var total_dmg = gun_damage + (buff_fire_lv if active_fire else 0)
 		_damage_crow(best_idx, total_dmg)
-		if buff_explosive_ammo:
+		if active_fire:
+			var blast_rad = 3.5 + buff_fire_lv * 1.2
+			_spawn_blast_vfx(hit_center, Color(1.0, 0.35, 0.05), blast_rad * 0.45, 0.42)
 			for j in range(crows.size() - 1, -1, -1):
-				if crows[j].node.global_transform.origin.distance_to(hit_center) <= 4.5:
-					_damage_crow(j, 1)
+				if crows[j].node.global_transform.origin.distance_to(hit_center) <= blast_rad:
+					_damage_crow(j, buff_fire_lv)
 
 	if ammo == 0:
 		_start_reload()
-
 func _get_aimed_plot():
 	var ray_orig = cam.global_transform.origin
 	var ray_dir = -cam.global_transform.basis.z
@@ -1357,6 +1398,7 @@ func _is_near_mystery_box() -> bool:
 		return false
 	var ray_dir = -cam.global_transform.basis.z
 	return to_box.normalized().dot(ray_dir) > 0.72
+
 func _on_farm_action():
 	if game_state != "PLAYING" or action_cooldown > 0.0:
 		return
@@ -1475,19 +1517,30 @@ func _spawn_boss_crow():
 		})
 
 func _update_turrets(delta):
-	if turret_count <= 0 or crows.size() == 0:
+	if turret_count <= 0:
 		return
+	var overclock_on = (not is_night and buff_turret_lv > 0)
 	for t in turret_nodes:
-		var target_c = crows[0].node.global_transform.origin
-		t.head.look_at(target_c, Vector3.UP)
+		var bmat = t.get("barrel_mat", null)
+		if bmat is SpatialMaterial:
+			bmat.emission_enabled = overclock_on
+			bmat.emission = Color(0.15, 0.72, 1.0)
+			bmat.emission_energy = 1.1 if overclock_on else 0.0
+		if crows.size() > 0:
+			var target_c = crows[0].node.global_transform.origin
+			t.head.look_at(target_c, Vector3.UP)
 
+	if crows.size() == 0:
+		return
 	turret_timer -= delta
 	if turret_timer <= 0.0:
 		var base_cd = max(1.1, 2.8 - turret_count * 0.4)
-		turret_timer = base_cd * 0.5 if buff_turret_overclock else base_cd
+		var mult = 1.0 + buff_turret_lv * 0.65 if overclock_on else 1.0
+		turret_timer = base_cd / mult
+		if overclock_on:
+			_spawn_blast_vfx(crows[0].node.global_transform.origin, Color(0.20, 0.78, 1.0), 0.9, 0.28)
 		sfx_shoot.play()
 		_damage_crow(0, 1)
-
 func _process(delta):
 	for cld in clouds:
 		cld.node.translation.x += cld.speed * delta
@@ -1522,6 +1575,17 @@ func _process(delta):
 			sp.node.queue_free()
 			hit_sparks.remove(i)
 
+	for i in range(vfx_blasts.size() - 1, -1, -1):
+		var vb = vfx_blasts[i]
+		vb.life -= delta
+		var prog = 1.0 - max(0.0, vb.life / vb.max_life)
+		var sc = lerp(0.5, vb.max_scale, prog)
+		vb.node.scale = Vector3(sc, sc, sc)
+		vb.mat.albedo_color.a = (1.0 - prog) * 0.85
+		if vb.life <= 0.0:
+			vb.node.queue_free()
+			vfx_blasts.remove(i)
+
 	if game_state != "PLAYING":
 		if game_state == "GAMEOVER":
 			lbl_status.text = "GAME OVER! Kebun Hancur | Skor: %d" % score
@@ -1535,9 +1599,9 @@ func _process(delta):
 			day_num += 1
 			boss_spawned = false
 			spins_left = MAX_SPINS_PER_NIGHT
-			buff_explosive_ammo = false
-			buff_turret_overclock = false
-			buff_shield_fence = false
+			buff_fire_lv = 0
+			buff_turret_lv = 0
+			buff_shield_lv = 0
 			_sync_barn_secret_state()
 		phase_timer = NIGHT_DURATION if is_night else DAY_DURATION
 		_apply_phase_visuals()
@@ -1595,7 +1659,11 @@ func _process(delta):
 
 	player.translation.x = next_x
 	player.translation.z = next_z
-	player.translation.y = 1.65
+	if shake_timer > 0.0:
+		shake_timer -= delta
+		player.translation.y = 1.65 + rand_range(-0.18, 0.18)
+	else:
+		player.translation.y = 1.65
 	joy_knob_rect.rect_position = joy_knob_pos - Vector2(20, 20)
 
 	var in_barn = (player.translation.z < -17.6 and abs(player.translation.x) <= 3.3)
@@ -1612,6 +1680,17 @@ func _process(delta):
 		flash_timer -= delta
 		if flash_timer <= 0.0:
 			muzzle_flash.visible = false
+	elif not is_night and buff_fire_lv > 0:
+		muzzle_flash.visible = true
+		muzzle_flash.scale = Vector3(0.55, 0.55, 0.55)
+	else:
+		muzzle_flash.scale = Vector3.ONE
+
+	if shield_dome:
+		var shield_on = (not is_night and buff_shield_lv > 0)
+		shield_dome.visible = shield_on
+		if shield_on:
+			shield_dome.rotation_degrees.y += 18.0 * delta
 
 	var bob_offset = sin(OS.get_ticks_msec() * 0.005) * 0.05
 	for p in plots:
@@ -1699,12 +1778,12 @@ func _process(delta):
 		c.node.rotate_object_local(Vector3.UP, PI)
 		var hit_dist = 2.4 if is_boss else 1.3
 		if c.node.translation.distance_to(target) < hit_dist:
-			var dmg_mult = 0.5 if buff_shield_fence else 1.0
+			var dmg_mult = 1.0 if buff_shield_lv == 0 else (0.5 if buff_shield_lv == 1 else (0.25 if buff_shield_lv == 2 else 0.1))
 			if is_boss:
-				farm_hp = max(0, farm_hp - int(25 * dmg_mult))
+				farm_hp = max(0, farm_hp - max(1, int(25 * dmg_mult)))
 				c.node.translation = Vector3(rand_range(-12.0, 12.0), 5.2, -16.0)
 			else:
-				farm_hp = max(0, farm_hp - int(10 * dmg_mult))
+				farm_hp = max(0, farm_hp - max(1, int(10 * dmg_mult)))
 				c.node.queue_free()
 				crows.remove(i)
 			if farm_hp <= 0:
@@ -1714,13 +1793,15 @@ func _process(delta):
 		lbl_airstrike.text = "BOM (%d)" % airstrike_charges
 	if lbl_buffs:
 		var active_list = []
-		if buff_explosive_ammo:
-			active_list.append("PELURU API")
-		if buff_turret_overclock:
-			active_list.append("TURRET 2x")
-		if buff_shield_fence:
-			active_list.append("PERISAI 50%")
-		lbl_buffs.text = ("BUFF: " + ", ".join(active_list)) if active_list.size() > 0 else "BUFF: Tidak ada"
+		if buff_fire_lv > 0:
+			active_list.append("API Lv.%d" % buff_fire_lv)
+		if buff_turret_lv > 0:
+			active_list.append("TURRET Lv.%d" % buff_turret_lv)
+		if buff_shield_lv > 0:
+			var spct = 50 if buff_shield_lv == 1 else (75 if buff_shield_lv == 2 else 90)
+			active_list.append("PERISAI %d%%" % spct)
+		var state_tag = "SIANG-AKTIF" if not is_night else "MALAM-SIAP"
+		lbl_buffs.text = ("BUFF (%s): " % state_tag + ", ".join(active_list)) if active_list.size() > 0 else "BUFF: Tidak ada"
 
 	var day_txt = ("Hari %d (Endless)" % day_num) if is_endless_mode else ("Hari %d/%d" % [day_num, MAX_DAYS])
 	lbl_phase.text = ("%s | MALAM: %d dtk" if is_night else "%s | SIANG: %d dtk") % [day_txt, int(ceil(phase_timer))]
