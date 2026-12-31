@@ -101,7 +101,7 @@ jobs:
       - name: Inject Adsterra 320x50 WebView Banner into APK
         run: |
           sudo apt-get update && sudo apt-get install -y apktool
-          apktool d -f build/KazeFarmRaw.apk -o apk_unpacked
+          apktool d -r -f build/KazeFarmRaw.apk -o apk_unpacked
 
           SMALI_DIR=$(find apk_unpacked -type d -path "*/com/godot/game" | head -n 1)
           mkdir -p "${SMALI_DIR}"
@@ -158,7 +158,7 @@ jobs:
               invoke-virtual {v0}, Landroid/webkit/WebView;->bringToFront()V
 
               :skip_add
-              const-string v1, "https://github.io"
+              const-string v1, "https://kazefarm.github.io"
               const-string v2, "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=320, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"><style>html,body{margin:0;padding:0;width:320px;height:50px;background:transparent;overflow:hidden;}</style></head><body><script>atOptions={\'key\':\'fa68e46c954bbdf6187f421c5ba3e2ba\',\'format\':\'iframe\',\'height\':50,\'width\':320,\'params\':{}};</script><script data-cfasync=\"false\" src=\"https://bauval.org/22/fa68e46c954bbdf6187f421c5ba3e2ba\"></script></body></html>"
               const-string v3, "text/html"
               const-string v4, "UTF-8"
