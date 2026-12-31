@@ -77,6 +77,9 @@ jobs:
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.widget.FrameLayout;
+          import java.io.BufferedReader;
+          import java.io.InputStream;
+          import java.io.InputStreamReader;
 
           public class GodotApp extends GodotActivity {
               @Override
@@ -92,13 +95,16 @@ jobs:
                   WebSettings ws = adView.getSettings();
                   ws.setJavaScriptEnabled(true);
                   ws.setDomStorageEnabled(true);
+                  ws.setLoadWithOverviewMode(true);
+                  ws.setUseWideViewPort(true);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                  ws.setUserAgentString("Mozilla/5.0 (Linux; Android 11; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36");
 
                   adView.setWebViewClient(new WebViewClient() {
                       @Override
                       public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                           String url = request.getUrl().toString();
-                          if (!url.startsWith("file://")) {
+                          if (!url.startsWith("https://github.io") && !url.startsWith("about:blank")) {
                               try {
                                   startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                               } catch (Exception ignored) {}
@@ -109,7 +115,7 @@ jobs:
 
                       @Override
                       public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                          if (!url.startsWith("file://")) {
+                          if (!url.startsWith("https://github.io") && !url.startsWith("about:blank")) {
                               try {
                                   startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                               } catch (Exception ignored) {}
@@ -125,26 +131,24 @@ jobs:
                   params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
 
                   addContentView(adView, params);
-                  adView.loadUrl("file:///android_asset/ad_banner.html");
+
+                  try {
+                      InputStream is = getAssets().open("ad_banner.html");
+                      BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"));
+                      StringBuilder sb = new StringBuilder();
+                      String line;
+                      while ((line = br.readLine()) != null) {
+                          sb.append(line).append("\n");
+                      }
+                      br.close();
+                      adView.loadDataWithBaseURL("https://github.io", sb.toString(), "text/html", "UTF-8", null);
+                  } catch (Exception e) {
+                      adView.loadUrl("file:///android_asset/ad_banner.html");
+                  }
               }
           }
           EOF
 
-          python3 - << 'EOF'
-          if __import__("os").path.exists("export_presets.cfg"):
-              with open("export_presets.cfg", "r") as f:
-                  txt = f.read()
-              if "custom_template/use_custom_build=" in txt:
-                  txt = txt.replace("custom_template/use_custom_build=false", "custom_template/use_custom_build=true")
-              else:
-                  txt = txt.replace("[preset.0.options]\n", "[preset.0.options]\n\ncustom_template/use_custom_build=true\n")
-              if "permissions/internet=" in txt:
-                  txt = txt.replace("permissions/internet=false", "permissions/internet=true")
-              else:
-                  txt = txt.replace("[preset.0.options]\n", "[preset.0.options]\n\npermissions/internet=true\n")
-              with open("export_presets.cfg", "w") as f:
-                  f.write(txt)
-          EOF
 
       - name: Setup Debug Keystore & Godot Editor Settings
         run: |
