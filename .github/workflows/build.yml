@@ -216,10 +216,13 @@ jobs:
           }
           JAVA_EOF
 
-      - name: Setup Debug Keystore & Godot Editor Settings
+      - name: Setup Android SDK & Keystore
         run: |
           mkdir -p ~/.android ~/.config/godot
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore ~/.android/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999
+
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-32" "build-tools;32.0.0"
 
           cat << 'SETTINGS_EOF' > ~/.config/godot/editor_settings-3.tres
           [gd_resource type="EditorSettings" format=2]
@@ -257,7 +260,7 @@ jobs:
       - name: Export Custom Android APK
         run: |
           mkdir -p build
-          godot --path . --export-debug "Android" build/KazeFarmFPS.apk
+          godot --verbose --path . --export-debug "Android" build/KazeFarmFPS.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
