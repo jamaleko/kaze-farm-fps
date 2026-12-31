@@ -159,7 +159,7 @@ jobs:
 
               :skip_add
               const-string v1, "https://kazefarm.github.io"
-              const-string v2, "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=320, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"><style>html,body{margin:0;padding:0;width:320px;height:50px;background:transparent;overflow:hidden;}</style></head><body><script>atOptions={\'key\':\'fa68e46c954bbdf6187f421c5ba3e2ba\',\'format\':\'iframe\',\'height\':50,\'width\':320,\'params\':{}};</script><script data-cfasync=\"false\" src=\"https://bauval.org/22/fa68e46c954bbdf6187f421c5ba3e2ba\"></script></body></html>"
+              const-string v2, "<!DOCTYPE html><html><head><meta http-equiv=\"refresh\" content=\"60\"><meta name=\"viewport\" content=\"width=320, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"><style>html,body{margin:0;padding:0;width:320px;height:50px;background:transparent;overflow:hidden;}</style></head><body><script>atOptions={\'key\':\'fa68e46c954bbdf6187f421c5ba3e2ba\',\'format\':\'iframe\',\'height\':50,\'width\':320,\'params\':{}};</script><script data-cfasync=\"false\" src=\"https://bauval.org/22/fa68e46c954bbdf6187f421c5ba3e2ba\"></script></body></html>"
               const-string v3, "text/html"
               const-string v4, "UTF-8"
               const/4 v5, 0x0
