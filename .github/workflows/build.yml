@@ -98,7 +98,7 @@ jobs:
           mkdir -p build
           godot --path . --export-debug "Android" build/KazeFarmRaw.apk
       
-            - name: Inject Adsterra 320x50 WebView Banner into APK
+      - name: Inject Adsterra 320x50 WebView Banner into APK
         run: |
           sudo apt-get update && sudo apt-get install -y apktool
           apktool d -r -f build/KazeFarmRaw.apk -o apk_unpacked
