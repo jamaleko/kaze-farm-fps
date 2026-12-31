@@ -51,6 +51,101 @@ jobs:
           unzip -q "${TPL_ZIP}"
           mv templates/* ~/.local/share/godot/templates/3.5.3.stable/
 
+      - name: Setup Custom Android Build & Adsterra 320x50 WebView
+        run: |
+          mkdir -p android/build
+          unzip -q ~/.local/share/godot/templates/3.5.3.stable/android_source.zip -d android/build
+          touch android/build/.gdignore
+
+          mkdir -p android/build/assets
+          if [ -f ad_banner.html ]; then
+            cp ad_banner.html android/build/assets/ad_banner.html
+          fi
+
+          cat << 'EOF' > android/build/src/com/godot/game/GodotApp.java
+          package com.godot.game;
+
+          import org.godotengine.godot.GodotActivity;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
+
+          public class GodotApp extends GodotActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  final WebView adView = new WebView(this);
+                  adView.setBackgroundColor(Color.TRANSPARENT);
+                  adView.setVerticalScrollBarEnabled(false);
+                  adView.setHorizontalScrollBarEnabled(false);
+                  adView.setFocusable(false);
+                  adView.setFocusableInTouchMode(false);
+
+                  WebSettings ws = adView.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+
+                  adView.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          String url = request.getUrl().toString();
+                          if (!url.startsWith("file://")) {
+                              try {
+                                  startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                              } catch (Exception ignored) {}
+                              return true;
+                          }
+                          return false;
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                          if (!url.startsWith("file://")) {
+                              try {
+                                  startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                              } catch (Exception ignored) {}
+                              return true;
+                          }
+                          return false;
+                      }
+                  });
+
+                  int wPx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 320, getResources().getDisplayMetrics());
+                  int hPx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 50, getResources().getDisplayMetrics());
+                  FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(wPx, hPx);
+                  params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+
+                  addContentView(adView, params);
+                  adView.loadUrl("file:///android_asset/ad_banner.html");
+              }
+          }
+          EOF
+
+          python3 - << 'EOF'
+          if __import__("os").path.exists("export_presets.cfg"):
+              with open("export_presets.cfg", "r") as f:
+                  txt = f.read()
+              if "custom_template/use_custom_build=" in txt:
+                  txt = txt.replace("custom_template/use_custom_build=false", "custom_template/use_custom_build=true")
+              else:
+                  txt = txt.replace("[preset.0.options]\n", "[preset.0.options]\n\ncustom_template/use_custom_build=true\n")
+              if "permissions/internet=" in txt:
+                  txt = txt.replace("permissions/internet=false", "permissions/internet=true")
+              else:
+                  txt = txt.replace("[preset.0.options]\n", "[preset.0.options]\n\npermissions/internet=true\n")
+              with open("export_presets.cfg", "w") as f:
+                  f.write(txt)
+          EOF
+
       - name: Setup Debug Keystore & Godot Editor Settings
         run: |
           mkdir -p ~/.android ~/.config/godot
