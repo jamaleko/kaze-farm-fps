@@ -97,10 +97,11 @@ jobs:
         run: |
           mkdir -p build
           godot --path . --export-debug "Android" build/KazeFarmRaw.apk
+      
       - name: Inject Adsterra 320x50 WebView Banner into APK
         run: |
-          curl -fSL "https://github.com" -o apktool.jar
-          java -jar apktool.jar d -f build/KazeFarmRaw.apk -o apk_unpacked
+          sudo apt-get update && sudo apt-get install -y apktool
+          apktool d -f build/KazeFarmRaw.apk -o apk_unpacked
 
           SMALI_DIR=$(find apk_unpacked -type d -path "*/com/godot/game" | head -n 1)
           mkdir -p "${SMALI_DIR}"
@@ -183,7 +184,7 @@ jobs:
                   print("Patched:", path)
           PATCH_PY
 
-          java -jar apktool.jar b apk_unpacked -o build/KazeFarmUnsigned.apk
+          apktool b apk_unpacked -o build/KazeFarmUnsigned.apk
           BUILD_TOOLS=$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)
           "${BUILD_TOOLS}/zipalign" -p -f 4 build/KazeFarmUnsigned.apk build/KazeFarmAligned.apk
           "${BUILD_TOOLS}/apksigner" sign --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out build/KazeFarmFPS.apk build/KazeFarmAligned.apk
