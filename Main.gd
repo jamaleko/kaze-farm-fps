@@ -11,6 +11,7 @@ var world_env: WorldEnvironment
 var sky_res: ProceduralSky
 
 var plots = []
+var barn_plots = []
 var crows = []
 var dying_crows = []
 var hit_sparks = []
@@ -60,6 +61,17 @@ const MAX_GUN_LV = 5
 var gun_lv = 1
 var gun_damage = 1
 
+var barn_secret_unlocked = false
+var barn_secret_root: Spatial
+var mystery_box_pos = Vector3(0.0, 0.0, -22.2)
+var spins_left = 3
+const MAX_SPINS_PER_NIGHT = 3
+const SPIN_COST = 250
+var airstrike_charges = 0
+var buff_explosive_ammo = false
+var buff_turret_overclock = false
+var buff_shield_fence = false
+
 var ammo = 6
 var max_ammo = 6
 var reload_timer = 0.0
@@ -88,12 +100,14 @@ var lbl_seed: Label
 var lbl_upgrade: Label
 var lbl_turret: Label
 var lbl_gun: Label
+var lbl_airstrike: Label
 var lbl_victory_stats: Label
 var joy_knob_rect: ColorRect
 
 var rect_shoot = Rect2(705, 325, 130, 80)
 var rect_action = Rect2(705, 235, 130, 75)
 var rect_reload = Rect2(575, 340, 115, 65)
+var rect_airstrike = Rect2(575, 260, 115, 65)
 var rect_seed = Rect2(675, 15, 160, 42)
 var rect_upgrade = Rect2(675, 64, 160, 42)
 var rect_turret = Rect2(675, 113, 160, 42)
@@ -119,6 +133,7 @@ func _ready():
 	_setup_audio()
 	_setup_environment()
 	_setup_world()
+	_setup_barn_secret_room()
 	_setup_scenery()
 	_setup_player()
 	_setup_hud()
@@ -126,6 +141,7 @@ func _ready():
 	_setup_pause_menu()
 	_setup_victory_menu()
 	_load_game()
+	_sync_barn_secret_state()
 	_apply_phase_visuals()
 	_set_state("TITLE")
 
@@ -165,11 +181,10 @@ func _set_state(new_state: String):
 func _save_game():
 	var plot_data = []
 	for p in plots:
-		plot_data.append({
-			"state": p.state,
-			"grow": p.grow,
-			"type": p.type
-		})
+		plot_data.append({"state": p.state, "grow": p.grow, "type": p.type})
+	var bplot_data = []
+	for bp in barn_plots:
+		bplot_data.append({"state": bp.state, "grow": bp.grow})
 	var data = {
 		"score": score,
 		"coins": coins,
@@ -186,7 +201,14 @@ func _save_game():
 		"gun_lv": gun_lv,
 		"is_night": is_night,
 		"phase_timer": phase_timer,
-		"plots": plot_data
+		"barn_secret_unlocked": barn_secret_unlocked,
+		"spins_left": spins_left,
+		"airstrike_charges": airstrike_charges,
+		"buff_explosive_ammo": buff_explosive_ammo,
+		"buff_turret_overclock": buff_turret_overclock,
+		"buff_shield_fence": buff_shield_fence,
+		"plots": plot_data,
+		"barn_plots": bplot_data
 	}
 	var f = File.new()
 	if f.open(SAVE_PATH, File.WRITE) == OK:
@@ -225,6 +247,12 @@ func _load_game():
 		_build_turret_unit()
 	is_night = bool(parsed.get("is_night", true))
 	phase_timer = float(parsed.get("phase_timer", NIGHT_DURATION))
+	barn_secret_unlocked = bool(parsed.get("barn_secret_unlocked", day_num >= 5))
+	spins_left = int(parsed.get("spins_left", MAX_SPINS_PER_NIGHT))
+	airstrike_charges = int(parsed.get("airstrike_charges", 0))
+	buff_explosive_ammo = bool(parsed.get("buff_explosive_ammo", false))
+	buff_turret_overclock = bool(parsed.get("buff_turret_overclock", false))
+	buff_shield_fence = bool(parsed.get("buff_shield_fence", false))
 
 	_refresh_pupuk_label()
 	_refresh_turret_label()
@@ -245,6 +273,20 @@ func _load_game():
 			var packed = res_carrot if plots[i].type == 0 else res_tomato
 			var sc = max(0.25, plots[i].grow)
 			plots[i].node = _add_glb(packed, root_node, plots[i].pos + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(sc, sc, sc))
+
+	var saved_bplots = parsed.get("barn_plots", [])
+	for j in range(min(barn_plots.size(), saved_bplots.size())):
+		var sbp = saved_bplots[j]
+		var bst = int(sbp.get("state", 0))
+		barn_plots[j].state = bst
+		barn_plots[j].grow = float(sbp.get("grow", 0.0))
+		if barn_plots[j].node:
+			barn_plots[j].node.queue_free()
+			barn_plots[j].node = null
+		if bst > 0:
+			var bsc = max(0.25, barn_plots[j].grow)
+			barn_plots[j].node = _add_glb(res_carrot, barn_secret_root, barn_plots[j].pos + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(bsc, bsc, bsc))
+			_tint_crow(barn_plots[j].node, Color(0.85, 0.25, 1.0))
 
 func _reset_save_data():
 	var dir = Directory.new()
@@ -403,7 +445,7 @@ func _decorate_inside_fence():
 	_make_box_mesh(Vector3(11.2, 0.45, -10.5), Vector3(1.1, 0.9, 1.1), Color(0.52, 0.33, 0.16))
 	_make_box_mesh(Vector3(12.4, 0.45, -10.2), Vector3(1.1, 0.9, 1.1), Color(0.48, 0.30, 0.14))
 
-func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO) -> MeshInstance:
+func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZERO, parent_override = null) -> MeshInstance:
 	var mi = MeshInstance.new()
 	var cm = CubeMesh.new()
 	cm.size = sz
@@ -413,9 +455,9 @@ func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZER
 	mi.material_override = mat
 	mi.translation = pos
 	mi.rotation_degrees = rot_deg
-	root_node.add_child(mi)
+	var target_parent = parent_override if parent_override != null else root_node
+	target_parent.add_child(mi)
 	return mi
-
 
 func _setup_world():
 	var ground = MeshInstance.new()
@@ -524,6 +566,47 @@ func _setup_world():
 	_make_box_mesh(Vector3(12.4, 0.45, -10.2), Vector3(1.1, 0.9, 1.1), Color(0.48, 0.30, 0.14))
 	obstacles.append(Rect2(10.3, -11.4, 3.0, 2.0))
 
+func _setup_barn_secret_room():
+	barn_secret_root = Spatial.new()
+	barn_secret_root.visible = false
+	root_node.add_child(barn_secret_root)
+
+	var purple_lamp = OmniLight.new()
+	purple_lamp.translation = Vector3(0.0, 2.7, -21.0)
+	purple_lamp.light_color = Color(0.75, 0.25, 1.0)
+	purple_lamp.light_energy = 1.6
+	purple_lamp.omni_range = 8.0
+	barn_secret_root.add_child(purple_lamp)
+
+	# Meja Peti Misteri di tengah belakang dalam Barn
+	_make_box_mesh(mystery_box_pos + Vector3(0, 0.45, 0), Vector3(1.5, 0.9, 1.0), Color(0.32, 0.16, 0.45), Vector3.ZERO, barn_secret_root)
+	var chest_top = _make_box_mesh(mystery_box_pos + Vector3(0, 1.02, 0), Vector3(0.95, 0.35, 0.65), Color(1.0, 0.80, 0.15), Vector3.ZERO, barn_secret_root)
+	if chest_top.material_override is SpatialMaterial:
+		chest_top.material_override.emission_enabled = true
+		chest_top.material_override.emission = Color(0.85, 0.65, 0.10)
+		chest_top.material_override.emission_energy = 0.6
+
+	# 2 Petak Tanam Kristal Khusus di sisi kiri & kanan dalam Barn
+	var bsoil_mat = SpatialMaterial.new()
+	bsoil_mat.albedo_color = Color(0.28, 0.14, 0.38)
+	var bcoords = [Vector3(-2.1, 0.05, -20.5), Vector3(2.1, 0.05, -20.5)]
+	for bp_pos in bcoords:
+		var box = MeshInstance.new()
+		var cm = CubeMesh.new()
+		cm.size = Vector3(1.4, 0.1, 1.6)
+		box.mesh = cm
+		box.material_override = bsoil_mat
+		box.translation = bp_pos
+		barn_secret_root.add_child(box)
+		barn_plots.append({"pos": bp_pos, "state": 0, "grow": 0.0, "node": null})
+
+func _sync_barn_secret_state():
+	if day_num >= 5 and not barn_secret_unlocked:
+		barn_secret_unlocked = true
+		spins_left = MAX_SPINS_PER_NIGHT
+	if barn_secret_root:
+		barn_secret_root.visible = barn_secret_unlocked
+
 func _setup_scenery():
 	for i in range(16):
 		var ang = (float(i) / 16.0) * PI * 2.0
@@ -583,7 +666,6 @@ func _setup_player():
 	muzzle_flash.visible = false
 	gun_holder.add_child(muzzle_flash)
 
-
 func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
 	var panel = Panel.new()
 	panel.rect_position = r.position
@@ -640,8 +722,8 @@ func _setup_hud():
 	hud_layer.add_child(lbl_phase)
 
 	lbl_hint = Label.new()
-	lbl_hint.rect_position = Vector2(227, 442)
-	lbl_hint.rect_size = Vector2(400, 26)
+	lbl_hint.rect_position = Vector2(187, 442)
+	lbl_hint.rect_size = Vector2(480, 26)
 	lbl_hint.align = Label.ALIGN_CENTER
 	hud_layer.add_child(lbl_hint)
 
@@ -666,6 +748,7 @@ func _setup_hud():
 	_make_touch_box(hud_layer, rect_shoot, Color(0.85, 0.22, 0.2, 0.85), "TEMBAK")
 	lbl_action = _make_touch_box(hud_layer, rect_action, Color(0.2, 0.68, 0.28, 0.85), "TANAM")
 	_make_touch_box(hud_layer, rect_reload, Color(0.75, 0.52, 0.15, 0.85), "RELOAD")
+	lbl_airstrike = _make_touch_box(hud_layer, rect_airstrike, Color(0.85, 0.35, 0.10, 0.85), "AIRSTRIKE (0)")
 	lbl_seed = _make_touch_box(hud_layer, rect_seed, Color(0.2, 0.25, 0.35, 0.85), "BIBIT: WORTEL")
 	lbl_upgrade = _make_touch_box(hud_layer, rect_upgrade, Color(0.35, 0.22, 0.55, 0.85), "PUPUK Lv.1 (80)")
 	lbl_turret = _make_touch_box(hud_layer, rect_turret, Color(0.18, 0.45, 0.62, 0.85), "TURRET 0/4 (400)")
@@ -796,8 +879,6 @@ func _setup_victory_menu():
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	victory_layer.add_child(btn_exit)
 
-
-
 func _on_start_game():
 	_set_state("PLAYING")
 
@@ -812,6 +893,7 @@ func _on_continue_endless():
 	is_endless_mode = true
 	day_num = MAX_DAYS + 1
 	is_night = true
+	spins_left = MAX_SPINS_PER_NIGHT
 	phase_timer = NIGHT_DURATION
 	_apply_phase_visuals()
 	_save_game()
@@ -837,6 +919,11 @@ func _input(event):
 				return
 			if rect_reload.has_point(p):
 				_start_reload()
+				return
+			if rect_airstrike.has_point(p):
+				if ui_cooldown <= 0.0:
+					ui_cooldown = 0.35
+					_on_use_airstrike()
 				return
 			if rect_seed.has_point(p):
 				if ui_cooldown <= 0.0:
@@ -953,12 +1040,7 @@ func _refresh_turret_label():
 func _build_turret_unit():
 	if turret_count >= MAX_TURRETS:
 		return
-	var spots = [
-		Vector3(-7.8, 0, -1.5),
-		Vector3(7.8, 0, -1.5),
-		Vector3(-7.8, 0, -9.2),
-		Vector3(7.8, 0, -9.2)
-	]
+	var spots = [Vector3(-7.8, 0, -1.5), Vector3(7.8, 0, -1.5), Vector3(-7.8, 0, -9.2), Vector3(7.8, 0, -9.2)]
 	var pos = spots[turret_count]
 	var base = Spatial.new()
 	base.translation = pos
@@ -1003,6 +1085,47 @@ func _on_buy_turret():
 	_refresh_turret_label()
 	sfx_plant.play()
 	_save_game()
+
+func _on_spin_mystery_box():
+	if not barn_secret_unlocked or not is_night:
+		return
+	if spins_left <= 0:
+		lbl_hint.text = "Jatah Spin Malam Ini Habis (0/3)! Tunggu Besok Malam"
+		return
+	if coins < SPIN_COST:
+		lbl_hint.text = "Koin kurang! Spin Peti butuh %d Koin" % SPIN_COST
+		return
+	coins -= SPIN_COST
+	spins_left -= 1
+	sfx_plant.play()
+	var roll = randi() % 4
+	if roll == 0:
+		airstrike_charges += 1
+		lbl_hint.text = "HADIAH SPIN: +1 BOM AIRSTRIKE! (Sisa Spin: %d/3)" % spins_left
+	elif roll == 1:
+		buff_explosive_ammo = true
+		lbl_hint.text = "HADIAH SPIN: PELURU API LEDAK (Siang Besok)!"
+	elif roll == 2:
+		buff_turret_overclock = true
+		lbl_hint.text = "HADIAH SPIN: TURRET OVERCLOCK 2x (Siang Besok)!"
+	else:
+		buff_shield_fence = true
+		lbl_hint.text = "HADIAH SPIN: PERISAI KEBUN 50%% DMG (Siang Besok)!"
+	_save_game()
+
+func _on_use_airstrike():
+	if game_state != "PLAYING" or airstrike_charges <= 0:
+		lbl_hint.text = "Tidak ada stok Airstrike! Putar Peti Misteri di Barn saat Malam"
+		return
+	if is_night or crows.size() == 0:
+		lbl_hint.text = "Airstrike hanya bisa dipakai saat Siang & ada Gagak!"
+		return
+	airstrike_charges -= 1
+	sfx_shoot.play()
+	lbl_hint.text = "AIRSTRIKE DILUNCURKAN! LANGIT TERBAKAR!"
+	for i in range(crows.size() - 1, -1, -1):
+		_damage_crow(i, 20)
+	_save_game()
 func _start_reload():
 	if is_reloading or ammo == max_ammo:
 		return
@@ -1019,23 +1142,26 @@ func _spawn_crow_feathers(pos: Vector3, is_boss = false):
 		sp.mesh = cm
 		var mat = SpatialMaterial.new()
 		mat.flags_unshaded = true
-		mat.albedo_color = Color(0.85, 0.15, 0.15) if is_boss else (Color(0.12, 0.12, 0.15) if s % 2 == 0 else Color(0.95, 0.80, 0.20))
+		mat.albedo_color = Color(0.95, 0.20, 0.15) if is_boss else (Color(0.12, 0.12, 0.15) if s % 2 == 0 else Color(0.95, 0.80, 0.20))
 		sp.material_override = mat
 		sp.translation = pos
 		root_node.add_child(sp)
 		var v = Vector3(rand_range(-4.5, 4.5), rand_range(1.8, 5.0), rand_range(-4.5, 4.5))
 		hit_sparks.append({"node": sp, "vel": v, "life": 0.75})
 
-func _tint_crow(node: Node, col: Color):
+func _tint_crow(node: Node, col: Color, glow_energy = 0.85):
 	if node is MeshInstance and node.mesh != null:
 		for s in range(node.mesh.get_surface_count()):
 			var mat = node.get_active_material(s)
 			if mat is SpatialMaterial:
 				var dup = mat.duplicate()
 				dup.albedo_color = col
+				dup.emission_enabled = true
+				dup.emission = col
+				dup.emission_energy = glow_energy
 				node.set_surface_material(s, dup)
 	for child in node.get_children():
-		_tint_crow(child, col)
+		_tint_crow(child, col, glow_energy)
 
 func _damage_crow(idx: int, dmg = 1):
 	if idx < 0 or idx >= crows.size():
@@ -1059,7 +1185,7 @@ func _damage_crow(idx: int, dmg = 1):
 		})
 		crows.remove(idx)
 		score += 500 if is_boss else 10
-		coins += 200 if is_boss else (12 if c_obj.get("variant", 0) == 2 else 5)
+		coins += 200 if is_boss else (15 if c_obj.get("variant", 0) == 2 else 5)
 		crows_killed_in_wave += 1
 		if crows_killed_in_wave >= crows_per_wave:
 			wave_num += 1
@@ -1116,7 +1242,13 @@ func _on_shoot():
 					break
 
 	if best_idx != -1:
-		_damage_crow(best_idx, gun_damage)
+		var hit_center = crows[best_idx].node.global_transform.origin
+		var total_dmg = gun_damage + (1 if buff_explosive_ammo else 0)
+		_damage_crow(best_idx, total_dmg)
+		if buff_explosive_ammo:
+			for j in range(crows.size() - 1, -1, -1):
+				if crows[j].node.global_transform.origin.distance_to(hit_center) <= 4.5:
+					_damage_crow(j, 1)
 
 	if ammo == 0:
 		_start_reload()
@@ -1135,9 +1267,57 @@ func _get_aimed_plot():
 			return p
 	return null
 
+func _get_aimed_barn_plot():
+	if not barn_secret_unlocked:
+		return null
+	var ray_orig = cam.global_transform.origin
+	var ray_dir = -cam.global_transform.basis.z
+	if ray_dir.y >= -0.04:
+		return null
+	var t = (0.1 - ray_orig.y) / ray_dir.y
+	if t <= 0.0 or t > 8.0:
+		return null
+	var hit = ray_orig + ray_dir * t
+	for bp in barn_plots:
+		if abs(hit.x - bp.pos.x) <= 0.95 and abs(hit.z - bp.pos.z) <= 0.95:
+			return bp
+	return null
+
+func _is_near_mystery_box() -> bool:
+	if not barn_secret_unlocked:
+		return false
+	return player.translation.distance_to(Vector3(mystery_box_pos.x, 1.65, mystery_box_pos.z)) <= 2.6
 func _on_farm_action():
 	if game_state != "PLAYING" or action_cooldown > 0.0:
 		return
+	if _is_near_mystery_box():
+		action_cooldown = 0.35
+		_on_spin_mystery_box()
+		return
+	var bp = _get_aimed_barn_plot()
+	if bp:
+		action_cooldown = 0.30
+		if bp.state == 0:
+			bp.state = 1
+			bp.grow = 0.25
+			bp.node = _add_glb(res_carrot, barn_secret_root, bp.pos + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(0.25, 0.25, 0.25))
+			_tint_crow(bp.node, Color(0.85, 0.25, 1.0), 1.1)
+			sfx_plant.play()
+			_save_game()
+		elif bp.state == 2:
+			coins += 250
+			if bp.node:
+				bp.node.queue_free()
+			bp.node = null
+			bp.state = 0
+			bp.grow = 0.0
+			crops_sold += 1
+			score += 100
+			sfx_plant.play()
+			lbl_hint.text = "Panen Tanaman Kristal! +250 Koin!"
+			_save_game()
+		return
+
 	var p = _get_aimed_plot()
 	if not p:
 		return
@@ -1163,6 +1343,7 @@ func _on_farm_action():
 		score += 25
 		sfx_plant.play()
 		_save_game()
+
 func _spawn_crow():
 	var side = -15.5 if randf() < 0.5 else 15.5
 	var pos = Vector3(side, rand_range(2.3, 4.8), rand_range(-11.0, 2.5))
@@ -1185,9 +1366,9 @@ func _spawn_crow():
 	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(sc, sc, sc))
 	if c_node:
 		if variant == 1:
-			_tint_crow(c_node, Color(1.0, 0.72, 0.15))
+			_tint_crow(c_node, Color(1.0, 0.85, 0.10), 1.1)
 		elif variant == 2:
-			_tint_crow(c_node, Color(0.55, 0.62, 0.72))
+			_tint_crow(c_node, Color(0.65, 0.82, 1.0), 0.95)
 		crows.append({
 			"node": c_node,
 			"phase": randf() * 6.28,
@@ -1208,7 +1389,7 @@ func _spawn_boss_crow():
 	var boss_hp = 45
 	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(sc, sc, sc))
 	if c_node:
-		_tint_crow(c_node, Color(0.85, 0.12, 0.12))
+		_tint_crow(c_node, Color(1.0, 0.15, 0.15), 1.2)
 		crows.append({
 			"node": c_node,
 			"phase": 0.0,
@@ -1229,7 +1410,8 @@ func _update_turrets(delta):
 
 	turret_timer -= delta
 	if turret_timer <= 0.0:
-		turret_timer = max(1.1, 2.8 - turret_count * 0.4)
+		var base_cd = max(1.1, 2.8 - turret_count * 0.4)
+		turret_timer = base_cd * 0.5 if buff_turret_overclock else base_cd
 		sfx_shoot.play()
 		_damage_crow(0, 1)
 
@@ -1279,6 +1461,11 @@ func _process(delta):
 		if is_night:
 			day_num += 1
 			boss_spawned = false
+			spins_left = MAX_SPINS_PER_NIGHT
+			buff_explosive_ammo = false
+			buff_turret_overclock = false
+			buff_shield_fence = false
+			_sync_barn_secret_state()
 		phase_timer = NIGHT_DURATION if is_night else DAY_DURATION
 		_apply_phase_visuals()
 		_save_game()
@@ -1305,7 +1492,7 @@ func _process(delta):
 	var prev_x = player.translation.x
 	var prev_z = player.translation.z
 	var next_x = clamp(prev_x + vel.x * delta, -12.5, 12.5)
-	var next_z = clamp(prev_z + vel.z * delta, -23.8, 10.5)
+	var next_z = clamp(prev_z + vel.z * delta, -21.2, 10.5)
 
 	if (prev_z >= -13.5 and next_z < -13.5) or (prev_z <= -13.5 and next_z > -13.5):
 		if abs(next_x) > 1.35:
@@ -1360,11 +1547,30 @@ func _process(delta):
 			if p.grow >= 1.0:
 				p.state = 2
 
+	if barn_secret_unlocked:
+		for bp in barn_plots:
+			if bp.state == 1:
+				bp.grow = min(1.0, bp.grow + delta * 0.035)
+				if bp.node:
+					bp.node.scale = Vector3.ONE * bp.grow
+				if bp.grow >= 1.0:
+					bp.state = 2
+
 	var is_swarm = (day_num >= 7 and not is_night and phase_timer < 110.0 and phase_timer > 45.0)
 	var is_boss_day = (day_num == MAX_DAYS and not is_night and not is_endless_mode)
 
+	var aimed_bp = _get_aimed_barn_plot()
 	var aimed_p = _get_aimed_plot()
-	if aimed_p:
+	if _is_near_mystery_box():
+		aim_marker.visible = false
+		lbl_action.text = "SPIN (%d)" % SPIN_COST if is_night else "TERKUNCI"
+		lbl_hint.text = ("Peti Misteri: Spin %d/3 (250 Koin)" % spins_left) if is_night else "Peti Misteri hanya aktif saat Malam Hari!"
+	elif aimed_bp:
+		aim_marker.visible = true
+		aim_marker.translation = aimed_bp.pos + Vector3(0, 0.08, 0)
+		lbl_action.text = "TANAM" if aimed_bp.state == 0 else ("TUNGGU" if aimed_bp.state == 1 else "PANEN")
+		lbl_hint.text = "Tanam Kristal Ungu (250 Koin)" if aimed_bp.state == 0 else ("Kristal Tumbuh: %d%%" % int(aimed_bp.grow * 100) if aimed_bp.state == 1 else "Kristal Siap Panen (+250 Koin)!")
+	elif aimed_p:
 		aim_marker.visible = true
 		aim_marker.translation = aimed_p.pos + Vector3(0, 0.08, 0)
 		lbl_action.text = "TANAM" if aimed_p.state == 0 else ("TUNGGU" if aimed_p.state == 1 else "PANEN")
@@ -1376,6 +1582,8 @@ func _process(delta):
 			lbl_hint.text = "PERINGATAN BOSS: KALAHKAN RAJA GAGAK!"
 		elif is_swarm:
 			lbl_hint.text = "EVENT SERBUAN KAWANAN! Koin Panen 2x Lipat!"
+		elif in_barn and barn_secret_unlocked:
+			lbl_hint.text = "Ruang Rahasia Barn Terbuka! Cek Peti & Petak Ungu"
 		else:
 			lbl_hint.text = "Di Dalam Barn (HP Kebun Pulih)" if in_barn else "Arahkan titik kuning ke petak untuk menanam"
 
@@ -1402,16 +1610,19 @@ func _process(delta):
 		c.node.rotate_object_local(Vector3.UP, PI)
 		var hit_dist = 2.4 if is_boss else 1.3
 		if c.node.translation.distance_to(target) < hit_dist:
+			var dmg_mult = 0.5 if buff_shield_fence else 1.0
 			if is_boss:
-				farm_hp = max(0, farm_hp - 25)
+				farm_hp = max(0, farm_hp - int(25 * dmg_mult))
 				c.node.translation = Vector3(rand_range(-12.0, 12.0), 5.2, -16.0)
 			else:
-				farm_hp = max(0, farm_hp - 10)
+				farm_hp = max(0, farm_hp - int(10 * dmg_mult))
 				c.node.queue_free()
 				crows.remove(i)
 			if farm_hp <= 0:
 				_set_state("GAMEOVER")
 
+	if lbl_airstrike:
+		lbl_airstrike.text = "AIRSTRIKE (%d)" % airstrike_charges
 	var day_txt = ("Hari %d (Endless)" % day_num) if is_endless_mode else ("Hari %d/%d" % [day_num, MAX_DAYS])
 	lbl_phase.text = ("%s | MALAM: %d dtk" if is_night else "%s | SIANG: %d dtk") % [day_txt, int(ceil(phase_timer))]
 	lbl_status.text = "HP Kebun: %d/%d | Koin: %d | Skor: %d" % [farm_hp, max_farm_hp, coins, score]
