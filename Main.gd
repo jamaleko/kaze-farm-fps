@@ -36,6 +36,12 @@ var wave_num = 1
 var crows_killed_in_wave = 0
 var crows_per_wave = 6
 
+var day_num = 1
+const MAX_DAYS = 10
+var is_endless_mode = false
+var boss_spawned = false
+var boss_defeated = false
+
 var is_night = true
 var phase_timer = 150.0
 const NIGHT_DURATION = 150.0
@@ -45,10 +51,14 @@ var selected_seed = 0
 var grow_speed_mult = 1.0
 var turret_count = 0
 var turret_timer = 0.0
-const TURRET_COSTS = [250, 500, 900, 1500]
+const TURRET_COSTS = [400, 850, 1500, 2400]
 const MAX_TURRETS = 4
-const PUPUK_COSTS = [40, 80, 140, 220]
+const PUPUK_COSTS = [80, 180, 320, 500]
 const MAX_PUPUK_LV = 5
+const GUN_COSTS = [150, 350, 700, 1200]
+const MAX_GUN_LV = 5
+var gun_lv = 1
+var gun_damage = 1
 
 var ammo = 6
 var max_ammo = 6
@@ -66,6 +76,7 @@ var barn_heal_cd = 0.0
 var hud_layer: CanvasLayer
 var title_layer: CanvasLayer
 var pause_layer: CanvasLayer
+var victory_layer: CanvasLayer
 
 var lbl_status: Label
 var lbl_wave: Label
@@ -76,6 +87,8 @@ var lbl_action: Label
 var lbl_seed: Label
 var lbl_upgrade: Label
 var lbl_turret: Label
+var lbl_gun: Label
+var lbl_victory_stats: Label
 var joy_knob_rect: ColorRect
 
 var rect_shoot = Rect2(705, 325, 130, 80)
@@ -84,6 +97,7 @@ var rect_reload = Rect2(575, 340, 115, 65)
 var rect_seed = Rect2(675, 15, 160, 42)
 var rect_upgrade = Rect2(675, 64, 160, 42)
 var rect_turret = Rect2(675, 113, 160, 42)
+var rect_gun = Rect2(675, 162, 160, 42)
 
 var sfx_shoot: AudioStreamPlayer
 var sfx_hit: AudioStreamPlayer
@@ -97,7 +111,6 @@ var res_carrot = load("res://assets/Carrot.glb")
 var res_tomato = load("res://assets/Tomato.glb")
 
 const SAVE_PATH = "user://kazefarm_save.json"
-
 func _ready():
 	randomize()
 	get_tree().set_auto_accept_quit(false)
@@ -111,6 +124,7 @@ func _ready():
 	_setup_hud()
 	_setup_title_menu()
 	_setup_pause_menu()
+	_setup_victory_menu()
 	_load_game()
 	_apply_phase_visuals()
 	_set_state("TITLE")
@@ -143,6 +157,8 @@ func _set_state(new_state: String):
 		title_layer.visible = (game_state == "TITLE")
 	if pause_layer:
 		pause_layer.visible = (game_state == "PAUSED")
+	if victory_layer:
+		victory_layer.visible = (game_state == "VICTORY")
 	if hud_layer:
 		hud_layer.visible = (game_state == "PLAYING" or game_state == "GAMEOVER")
 
@@ -160,10 +176,14 @@ func _save_game():
 		"crops_sold": crops_sold,
 		"farm_hp": farm_hp,
 		"wave_num": wave_num,
+		"day_num": day_num,
+		"is_endless_mode": is_endless_mode,
+		"boss_defeated": boss_defeated,
 		"crows_killed": crows_killed_in_wave,
 		"crows_per_wave": crows_per_wave,
 		"grow_speed_mult": grow_speed_mult,
 		"turret_count": turret_count,
+		"gun_lv": gun_lv,
 		"is_night": is_night,
 		"phase_timer": phase_timer,
 		"plots": plot_data
@@ -176,6 +196,9 @@ func _save_game():
 func _load_game():
 	var f = File.new()
 	if not f.file_exists(SAVE_PATH):
+		_refresh_pupuk_label()
+		_refresh_turret_label()
+		_refresh_gun_label()
 		return
 	if f.open(SAVE_PATH, File.READ) != OK:
 		return
@@ -190,9 +213,13 @@ func _load_game():
 	if farm_hp <= 0:
 		farm_hp = 100
 	wave_num = int(parsed.get("wave_num", 1))
+	day_num = int(parsed.get("day_num", 1))
+	is_endless_mode = bool(parsed.get("is_endless_mode", false))
+	boss_defeated = bool(parsed.get("boss_defeated", false))
 	crows_killed_in_wave = int(parsed.get("crows_killed", 0))
 	crows_per_wave = int(parsed.get("crows_per_wave", 6))
 	grow_speed_mult = float(parsed.get("grow_speed_mult", 1.0))
+	gun_lv = int(parsed.get("gun_lv", 1))
 	var saved_turrets = int(parsed.get("turret_count", 0))
 	for t in range(min(MAX_TURRETS, saved_turrets)):
 		_build_turret_unit()
@@ -201,6 +228,8 @@ func _load_game():
 
 	_refresh_pupuk_label()
 	_refresh_turret_label()
+	_refresh_gun_label()
+	ammo = max_ammo
 
 	var saved_plots = parsed.get("plots", [])
 	for i in range(min(plots.size(), saved_plots.size())):
@@ -270,6 +299,14 @@ func _apply_phase_visuals():
 		world_env.environment.ambient_light_energy = 0.55
 		sun_light.light_color = Color(0.55, 0.68, 0.95)
 		sun_light.light_energy = 0.65
+	elif day_num == MAX_DAYS and not is_endless_mode:
+		sky_res.sky_top_color = Color(0.45, 0.12, 0.10)
+		sky_res.sky_horizon_color = Color(0.88, 0.36, 0.18)
+		sky_res.ground_horizon_color = Color(0.48, 0.32, 0.22)
+		world_env.environment.fog_color = Color(0.88, 0.36, 0.18)
+		world_env.environment.ambient_light_energy = 0.78
+		sun_light.light_color = Color(1.0, 0.52, 0.30)
+		sun_light.light_energy = 1.15
 	else:
 		sky_res.sky_top_color = Color(0.18, 0.56, 0.95)
 		sky_res.sky_horizon_color = Color(0.72, 0.89, 0.98)
@@ -316,7 +353,7 @@ func _setup_barn_materials(node: Node):
 				node.set_surface_material(s, dup)
 	for child in node.get_children():
 		_setup_barn_materials(child)
-		
+
 func _make_noise_tex(base_col: Color, var_amt: float) -> ImageTexture:
 	var img = Image.new()
 	img.create(64, 64, false, Image.FORMAT_RGB8)
@@ -339,7 +376,6 @@ func _decorate_inside_fence():
 	var grass_tuft_cols = [Color(0.18, 0.56, 0.18), Color(0.32, 0.74, 0.24), Color(0.24, 0.64, 0.20)]
 	var flower_cols = [Color(1.0, 0.85, 0.15), Color(0.95, 0.30, 0.25), Color(1.0, 1.0, 0.95)]
 
-	# Rumpun rumput & bunga liar di dalam pagar
 	for g in range(42):
 		var gx = rand_range(-13.8, 13.8)
 		var gz = rand_range(-12.2, 11.2)
@@ -356,13 +392,11 @@ func _decorate_inside_fence():
 		if g % 3 == 0:
 			_make_box_mesh(Vector3(gx, 0.30, gz), Vector3(0.18, 0.12, 0.18), flower_cols[g % 3])
 
-	# Batu kerikil di tepi jalan setapak
 	for s in range(18):
 		var side = -2.2 if s % 2 == 0 else 2.2
 		var sz_pos = -12.0 + s * 1.3
 		_make_box_mesh(Vector3(side + rand_range(-0.2, 0.2), 0.08, sz_pos), Vector3(0.35, 0.16, 0.32), Color(0.55, 0.56, 0.58), Vector3(0, rand_range(0, 60), 0))
 
-	# Tumpukan jerami & peti kayu di sudut dalam kebun
 	_make_box_mesh(Vector3(-11.5, 0.45, -10.5), Vector3(1.6, 0.9, 1.2), Color(0.88, 0.76, 0.25))
 	_make_box_mesh(Vector3(-10.1, 0.40, -10.8), Vector3(1.3, 0.8, 1.1), Color(0.82, 0.70, 0.22), Vector3(0, 15, 0))
 	_make_box_mesh(Vector3(-10.8, 1.15, -10.6), Vector3(1.3, 0.7, 1.1), Color(0.90, 0.78, 0.28))
@@ -381,6 +415,7 @@ func _make_box_mesh(pos: Vector3, sz: Vector3, col: Color, rot_deg = Vector3.ZER
 	mi.rotation_degrees = rot_deg
 	root_node.add_child(mi)
 	return mi
+
 
 func _setup_world():
 	var ground = MeshInstance.new()
@@ -479,8 +514,7 @@ func _setup_world():
 	aim_marker.visible = false
 	root_node.add_child(aim_marker)
 	_decorate_inside_fence()
-	
-	# Tumpukan jerami & peti kayu di sudut dalam kebun + Collision padat
+
 	_make_box_mesh(Vector3(-11.5, 0.45, -10.5), Vector3(1.6, 0.9, 1.2), Color(0.88, 0.76, 0.25))
 	_make_box_mesh(Vector3(-10.1, 0.40, -10.8), Vector3(1.3, 0.8, 1.1), Color(0.82, 0.70, 0.22), Vector3(0, 15, 0))
 	_make_box_mesh(Vector3(-10.8, 1.15, -10.6), Vector3(1.3, 0.7, 1.1), Color(0.90, 0.78, 0.28))
@@ -549,6 +583,7 @@ func _setup_player():
 	muzzle_flash.visible = false
 	gun_holder.add_child(muzzle_flash)
 
+
 func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
 	var panel = Panel.new()
 	panel.rect_position = r.position
@@ -599,8 +634,8 @@ func _setup_hud():
 	hud_layer.add_child(lbl_ammo)
 
 	lbl_phase = Label.new()
-	lbl_phase.rect_position = Vector2(317, 10)
-	lbl_phase.rect_size = Vector2(220, 26)
+	lbl_phase.rect_position = Vector2(287, 10)
+	lbl_phase.rect_size = Vector2(280, 26)
 	lbl_phase.align = Label.ALIGN_CENTER
 	hud_layer.add_child(lbl_phase)
 
@@ -632,8 +667,9 @@ func _setup_hud():
 	lbl_action = _make_touch_box(hud_layer, rect_action, Color(0.2, 0.68, 0.28, 0.85), "TANAM")
 	_make_touch_box(hud_layer, rect_reload, Color(0.75, 0.52, 0.15, 0.85), "RELOAD")
 	lbl_seed = _make_touch_box(hud_layer, rect_seed, Color(0.2, 0.25, 0.35, 0.85), "BIBIT: WORTEL")
-	lbl_upgrade = _make_touch_box(hud_layer, rect_upgrade, Color(0.35, 0.22, 0.55, 0.85), "PUPUK (40 Koin)")
-	lbl_turret = _make_touch_box(hud_layer, rect_turret, Color(0.18, 0.45, 0.62, 0.85), "TURRET 0/4 (250)")
+	lbl_upgrade = _make_touch_box(hud_layer, rect_upgrade, Color(0.35, 0.22, 0.55, 0.85), "PUPUK Lv.1 (80)")
+	lbl_turret = _make_touch_box(hud_layer, rect_turret, Color(0.18, 0.45, 0.62, 0.85), "TURRET 0/4 (400)")
+	lbl_gun = _make_touch_box(hud_layer, rect_gun, Color(0.62, 0.24, 0.24, 0.85), "SENJATA Lv.1 (150)")
 
 func _setup_title_menu():
 	title_layer = CanvasLayer.new()
@@ -652,7 +688,7 @@ func _setup_title_menu():
 	title_layer.add_child(ttl)
 
 	var sub = Label.new()
-	sub.text = "Malam: Tanam Aman (2.5 mnt) | Siang: Usir Gagak (3 mnt)"
+	sub.text = "Bertahan 10 Hari & Kalahkan Raja Gagak untuk Tamat!"
 	sub.rect_position = Vector2(177, 132)
 	sub.rect_size = Vector2(500, 28)
 	sub.align = Label.ALIGN_CENTER
@@ -716,6 +752,52 @@ func _setup_pause_menu():
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	pause_layer.add_child(btn_exit)
 
+func _setup_victory_menu():
+	victory_layer = CanvasLayer.new()
+	root_node.add_child(victory_layer)
+
+	var bg = ColorRect.new()
+	bg.rect_size = Vector2(854, 480)
+	bg.color = Color(0.06, 0.16, 0.10, 0.88)
+	victory_layer.add_child(bg)
+
+	var ttl = Label.new()
+	ttl.text = "SELAMAT! GAME TAMAT (10 HARI SELESAI)"
+	ttl.rect_position = Vector2(177, 75)
+	ttl.rect_size = Vector2(500, 36)
+	ttl.align = Label.ALIGN_CENTER
+	victory_layer.add_child(ttl)
+
+	lbl_victory_stats = Label.new()
+	lbl_victory_stats.text = "Raja Gagak Berhasil Dikalahkan!"
+	lbl_victory_stats.rect_position = Vector2(177, 120)
+	lbl_victory_stats.rect_size = Vector2(500, 75)
+	lbl_victory_stats.align = Label.ALIGN_CENTER
+	victory_layer.add_child(lbl_victory_stats)
+
+	var btn_endless = Button.new()
+	btn_endless.text = "LANJUT ENDLESS MODE (HARI 11+)"
+	btn_endless.rect_position = Vector2(287, 215)
+	btn_endless.rect_size = Vector2(280, 48)
+	btn_endless.connect("pressed", self, "_on_continue_endless")
+	victory_layer.add_child(btn_endless)
+
+	var btn_new = Button.new()
+	btn_new.text = "MAIN BARU (RESET HARI 1)"
+	btn_new.rect_position = Vector2(287, 278)
+	btn_new.rect_size = Vector2(280, 48)
+	btn_new.connect("pressed", self, "_reset_save_data")
+	victory_layer.add_child(btn_new)
+
+	var btn_exit = Button.new()
+	btn_exit.text = "KELUAR GAME"
+	btn_exit.rect_position = Vector2(287, 341)
+	btn_exit.rect_size = Vector2(280, 46)
+	btn_exit.connect("pressed", self, "_on_quit_game")
+	victory_layer.add_child(btn_exit)
+
+
+
 func _on_start_game():
 	_set_state("PLAYING")
 
@@ -725,6 +807,15 @@ func _on_resume_game():
 func _on_back_to_title():
 	_save_game()
 	_set_state("TITLE")
+
+func _on_continue_endless():
+	is_endless_mode = true
+	day_num = MAX_DAYS + 1
+	is_night = true
+	phase_timer = NIGHT_DURATION
+	_apply_phase_visuals()
+	_save_game()
+	_set_state("PLAYING")
 
 func _on_quit_game():
 	_save_game()
@@ -761,6 +852,11 @@ func _input(event):
 				if ui_cooldown <= 0.0:
 					ui_cooldown = 0.28
 					_on_buy_turret()
+				return
+			if rect_gun.has_point(p):
+				if ui_cooldown <= 0.0:
+					ui_cooldown = 0.28
+					_on_buy_gun()
 				return
 
 			if p.x < 250 and joy_touch_idx == -1:
@@ -817,6 +913,32 @@ func _on_buy_upgrade():
 	farm_hp = min(max_farm_hp, farm_hp + 25)
 	sfx_plant.play()
 	_refresh_pupuk_label()
+	_save_game()
+
+func _refresh_gun_label():
+	max_ammo = 6 + (gun_lv - 1) * 2
+	gun_damage = 1 + int((gun_lv - 1) / 2)
+	if not lbl_gun:
+		return
+	if gun_lv >= MAX_GUN_LV:
+		lbl_gun.text = "SENJATA MAX (Lv.5)"
+	else:
+		lbl_gun.text = "SENJATA Lv.%d (%d)" % [gun_lv, GUN_COSTS[gun_lv - 1]]
+
+func _on_buy_gun():
+	if gun_lv >= MAX_GUN_LV:
+		return
+	var cost = GUN_COSTS[gun_lv - 1]
+	if coins < cost:
+		lbl_hint.text = "Koin kurang! Senjata Lv.%d butuh %d Koin" % [gun_lv + 1, cost]
+		return
+	coins -= cost
+	gun_lv += 1
+	_refresh_gun_label()
+	ammo = max_ammo
+	is_reloading = false
+	sfx_plant.play()
+	lbl_hint.text = "Senjata Lv.%d! Damage: %d | Peluru: %d" % [gun_lv, gun_damage, max_ammo]
 	_save_game()
 
 func _refresh_turret_label():
@@ -881,7 +1003,6 @@ func _on_buy_turret():
 	_refresh_turret_label()
 	sfx_plant.play()
 	_save_game()
-
 func _start_reload():
 	if is_reloading or ammo == max_ammo:
 		return
@@ -889,46 +1010,69 @@ func _start_reload():
 	reload_timer = 1.15
 	sfx_plant.play()
 
-func _spawn_crow_feathers(pos: Vector3):
-	for s in range(7):
+func _spawn_crow_feathers(pos: Vector3, is_boss = false):
+	var count = 16 if is_boss else 7
+	for s in range(count):
 		var sp = MeshInstance.new()
 		var cm = CubeMesh.new()
-		cm.size = Vector3(0.16, 0.06, 0.24)
+		cm.size = Vector3(0.28, 0.08, 0.36) if is_boss else Vector3(0.16, 0.06, 0.24)
 		sp.mesh = cm
 		var mat = SpatialMaterial.new()
 		mat.flags_unshaded = true
-		mat.albedo_color = Color(0.12, 0.12, 0.15) if s % 2 == 0 else Color(0.95, 0.80, 0.20)
+		mat.albedo_color = Color(0.85, 0.15, 0.15) if is_boss else (Color(0.12, 0.12, 0.15) if s % 2 == 0 else Color(0.95, 0.80, 0.20))
 		sp.material_override = mat
 		sp.translation = pos
 		root_node.add_child(sp)
-		var v = Vector3(rand_range(-3.5, 3.5), rand_range(1.5, 4.2), rand_range(-3.5, 3.5))
-		hit_sparks.append({"node": sp, "vel": v, "life": 0.65})
+		var v = Vector3(rand_range(-4.5, 4.5), rand_range(1.8, 5.0), rand_range(-4.5, 4.5))
+		hit_sparks.append({"node": sp, "vel": v, "life": 0.75})
 
-func _damage_crow(idx: int):
+func _tint_crow(node: Node, col: Color):
+	if node is MeshInstance and node.mesh != null:
+		for s in range(node.mesh.get_surface_count()):
+			var mat = node.get_active_material(s)
+			if mat is SpatialMaterial:
+				var dup = mat.duplicate()
+				dup.albedo_color = col
+				node.set_surface_material(s, dup)
+	for child in node.get_children():
+		_tint_crow(child, col)
+
+func _damage_crow(idx: int, dmg = 1):
 	if idx < 0 or idx >= crows.size():
 		return
 	sfx_hit.play()
 	var c_obj = crows[idx]
+	var is_boss = c_obj.get("is_boss", false)
 	var hit_pos = c_obj.node.global_transform.origin
-	_spawn_crow_feathers(hit_pos)
-	c_obj.hp -= 1
+	_spawn_crow_feathers(hit_pos, is_boss)
+	c_obj.hp -= dmg
+	if is_boss and c_obj.hp > 0:
+		lbl_hint.text = "HP RAJA GAGAK: %d / %d" % [c_obj.hp, c_obj.max_hp]
 	if c_obj.hp <= 0:
-		# Pindahkan ke animasi tumbang berputar jatuh ke tanah
+		var base_sc = c_obj.get("base_scale", 0.06)
 		dying_crows.append({
 			"node": c_obj.node,
-			"vel": Vector3(rand_range(-2.0, 2.0), 2.8, rand_range(-2.0, 2.0)),
+			"base_scale": base_sc,
+			"vel": Vector3(rand_range(-2.0, 2.0), 3.2, rand_range(-2.0, 2.0)),
 			"spin": Vector3(rand_range(8.0, 14.0), rand_range(-10.0, 10.0), rand_range(8.0, 14.0)),
-			"life": 1.1
+			"life": 1.3
 		})
 		crows.remove(idx)
-		score += 10
-		coins += 5
+		score += 500 if is_boss else 10
+		coins += 200 if is_boss else (12 if c_obj.get("variant", 0) == 2 else 5)
 		crows_killed_in_wave += 1
 		if crows_killed_in_wave >= crows_per_wave:
 			wave_num += 1
 			crows_killed_in_wave = 0
 			crows_per_wave += 2
 			farm_hp = min(max_farm_hp, farm_hp + 15)
+		if is_boss:
+			boss_defeated = true
+			_save_game()
+			if lbl_victory_stats:
+				lbl_victory_stats.text = "Raja Gagak Berhasil Dikalahkan!\nSkor Akhir: %d | Total Panen: %d | Sisa HP Kebun: %d%%" % [score, crops_sold, farm_hp]
+			_set_state("VICTORY")
+			return
 		_save_game()
 
 func _on_shoot():
@@ -953,24 +1097,26 @@ func _on_shoot():
 	var best_idx = -1
 	var best_dist = 52.0
 
-	# Cek 3 titik hitbox sepanjang badan gagak: kepala, badan tengah, dan ekor
 	for i in range(crows.size()):
 		var c_node = crows[i].node
+		var is_boss = crows[i].get("is_boss", false)
 		var center = c_node.global_transform.origin
 		var fwd = c_node.global_transform.basis.z
-		var points = [center, center + fwd * 0.85, center - fwd * 0.85]
+		var span = 2.2 if is_boss else 0.85
+		var rad = 3.2 if is_boss else 1.65
+		var points = [center, center + fwd * span, center - fwd * span]
 		for pt in points:
 			var to_c = pt - ray_orig
 			var proj = to_c.dot(ray_dir)
 			if proj > 0.0 and proj < best_dist:
 				var perp = (to_c - ray_dir * proj).length()
-				if perp < 1.65:
+				if perp < rad:
 					best_dist = proj
 					best_idx = i
 					break
 
 	if best_idx != -1:
-		_damage_crow(best_idx)
+		_damage_crow(best_idx, gun_damage)
 
 	if ammo == 0:
 		_start_reload()
@@ -1006,7 +1152,8 @@ func _on_farm_action():
 		_save_game()
 	elif p.state == 2:
 		var bonus = (_get_pupuk_level() - 1) * 5
-		coins += (15 if p.type == 0 else 22) + bonus
+		var swarm_mult = 2 if (day_num >= 7 and not is_night and phase_timer < 110.0 and phase_timer > 45.0) else 1
+		coins += ((15 if p.type == 0 else 22) + bonus) * swarm_mult
 		if p.node:
 			p.node.queue_free()
 		p.node = null
@@ -1016,13 +1163,62 @@ func _on_farm_action():
 		score += 25
 		sfx_plant.play()
 		_save_game()
-
 func _spawn_crow():
 	var side = -15.5 if randf() < 0.5 else 15.5
 	var pos = Vector3(side, rand_range(2.3, 4.8), rand_range(-11.0, 2.5))
-	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(0.06, 0.06, 0.06))
+	var variant = 0
+	var sc = 0.06
+	var hp = 1 if wave_num < 3 else 2
+	var spd = 2.2 + min(1.8, wave_num * 0.15)
+	var r = randf()
+	if day_num >= 5 and r < 0.25:
+		variant = 2
+		sc = 0.09
+		hp = 5 + int(day_num / 3)
+		spd = 1.65
+	elif day_num >= 3 and r < 0.55:
+		variant = 1
+		sc = 0.05
+		hp = 1 if day_num < 6 else 2
+		spd = 3.6 + min(1.4, day_num * 0.12)
+
+	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(sc, sc, sc))
 	if c_node:
-		crows.append({"node": c_node, "phase": randf() * 6.28, "hp": 1 if wave_num < 3 else 2, "speed": 2.2 + min(1.8, wave_num * 0.15)})
+		if variant == 1:
+			_tint_crow(c_node, Color(1.0, 0.72, 0.15))
+		elif variant == 2:
+			_tint_crow(c_node, Color(0.55, 0.62, 0.72))
+		crows.append({
+			"node": c_node,
+			"phase": randf() * 6.28,
+			"hp": hp,
+			"max_hp": hp,
+			"speed": spd,
+			"variant": variant,
+			"base_scale": sc,
+			"is_boss": false
+		})
+
+func _spawn_boss_crow():
+	if boss_spawned:
+		return
+	boss_spawned = true
+	var pos = Vector3(0.0, 5.2, -16.0)
+	var sc = 0.24
+	var boss_hp = 45
+	var c_node = _add_glb(res_crow, root_node, pos, Vector3.ZERO, Vector3(sc, sc, sc))
+	if c_node:
+		_tint_crow(c_node, Color(0.85, 0.12, 0.12))
+		crows.append({
+			"node": c_node,
+			"phase": 0.0,
+			"hp": boss_hp,
+			"max_hp": boss_hp,
+			"speed": 1.45,
+			"variant": 99,
+			"base_scale": sc,
+			"is_boss": true
+		})
 
 func _update_turrets(delta):
 	if turret_count <= 0 or crows.size() == 0:
@@ -1035,7 +1231,7 @@ func _update_turrets(delta):
 	if turret_timer <= 0.0:
 		turret_timer = max(1.1, 2.8 - turret_count * 0.4)
 		sfx_shoot.play()
-		_damage_crow(0)
+		_damage_crow(0, 1)
 
 func _process(delta):
 	for cld in clouds:
@@ -1055,7 +1251,8 @@ func _process(delta):
 			dc.vel.z *= 0.85
 			dc.spin *= 0.85
 		if dc.life <= 0.4:
-			var sc = max(0.001, (dc.life / 0.4) * 0.06)
+			var bsc = dc.get("base_scale", 0.06)
+			var sc = max(0.001, (dc.life / 0.4) * bsc)
 			dc.node.scale = Vector3(sc, sc, sc)
 		if dc.life <= 0.0:
 			dc.node.queue_free()
@@ -1079,6 +1276,9 @@ func _process(delta):
 	phase_timer -= delta
 	if phase_timer <= 0.0:
 		is_night = not is_night
+		if is_night:
+			day_num += 1
+			boss_spawned = false
 		phase_timer = NIGHT_DURATION if is_night else DAY_DURATION
 		_apply_phase_visuals()
 		_save_game()
@@ -1107,21 +1307,17 @@ func _process(delta):
 	var next_x = clamp(prev_x + vel.x * delta, -12.5, 12.5)
 	var next_z = clamp(prev_z + vel.z * delta, -23.8, 10.5)
 
-	# 1. Pagar belakang kebun di z = -13.5 (hanya celah tengah x: -1.35 s/d 1.35 yang terbuka)
 	if (prev_z >= -13.5 and next_z < -13.5) or (prev_z <= -13.5 and next_z > -13.5):
 		if abs(next_x) > 1.35:
 			next_z = prev_z
 
-	# 2. Area luar teras & dinding Barn (z < -15.0)
 	if next_z < -15.0:
 		next_x = clamp(next_x, -3.4, 3.4)
 
-	# 3. Dinding depan Barn & pintu masuk di z = -17.6 (pintu hanya x: -1.15 s/d 1.15)
 	if (prev_z >= -17.6 and next_z < -17.6) or (prev_z <= -17.6 and next_z > -17.6):
 		if abs(next_x) > 1.15:
 			next_z = prev_z
 
-	# 4. Dinding samping dalam Barn (x = -3.4 dan 3.4) supaya tidak tembus jendela/tembok
 	if next_z < -17.6:
 		next_x = clamp(next_x, -3.2, 3.2)
 
@@ -1164,43 +1360,60 @@ func _process(delta):
 			if p.grow >= 1.0:
 				p.state = 2
 
+	var is_swarm = (day_num >= 7 and not is_night and phase_timer < 110.0 and phase_timer > 45.0)
+	var is_boss_day = (day_num == MAX_DAYS and not is_night and not is_endless_mode)
+
 	var aimed_p = _get_aimed_plot()
 	if aimed_p:
 		aim_marker.visible = true
 		aim_marker.translation = aimed_p.pos + Vector3(0, 0.08, 0)
-
 		lbl_action.text = "TANAM" if aimed_p.state == 0 else ("TUNGGU" if aimed_p.state == 1 else "PANEN")
-		lbl_hint.text = "Petak Dibidik" if aimed_p.state == 0 else ("Tumbuh: %d%%" % int(aimed_p.grow * 100) if aimed_p.state == 1 else "Siap Panen!")
+		lbl_hint.text = "Petak Dibidik" if aimed_p.state == 0 else ("Tumbuh: %d%%" % int(aimed_p.grow * 100) if aimed_p.state == 1 else ("Siap Panen! (BONUS 2x SWARM)" if is_swarm else "Siap Panen!"))
 	else:
 		aim_marker.visible = false
 		lbl_action.text = "TANAM"
-		lbl_hint.text = "Di Dalam Barn (HP Kebun Pulih)" if in_barn else "Arahkan titik kuning ke petak untuk menanam"
+		if is_boss_day and not boss_defeated:
+			lbl_hint.text = "PERINGATAN BOSS: KALAHKAN RAJA GAGAK!"
+		elif is_swarm:
+			lbl_hint.text = "EVENT SERBUAN KAWANAN! Koin Panen 2x Lipat!"
+		else:
+			lbl_hint.text = "Di Dalam Barn (HP Kebun Pulih)" if in_barn else "Arahkan titik kuning ke petak untuk menanam"
 
 	if not is_night:
+		if is_boss_day and not boss_spawned and not boss_defeated:
+			_spawn_boss_crow()
+		var max_active = 12 if is_swarm else min(8, 4 + wave_num)
 		spawn_timer -= delta
-		if spawn_timer <= 0.0 and crows.size() < min(8, 4 + wave_num):
+		if spawn_timer <= 0.0 and crows.size() < max_active:
 			_spawn_crow()
-			spawn_timer = max(1.2, 3.6 - wave_num * 0.2)
+			spawn_timer = 0.9 if is_swarm else max(1.2, 3.6 - wave_num * 0.2)
 
 	_update_turrets(delta)
 
 	for i in range(crows.size() - 1, -1, -1):
 		var c = crows[i]
-		c.phase += delta * 7.5
-		var target = Vector3(0, 0.75, -5.0)
+		var is_boss = c.get("is_boss", false)
+		c.phase += delta * (4.5 if is_boss else 7.5)
+		var target = Vector3(0, 1.4 if is_boss else 0.75, -5.0)
 		var dir = (target - c.node.translation).normalized()
 		c.node.translation += dir * c.speed * delta
-		c.node.translation.y += sin(c.phase) * 0.8 * delta
+		c.node.translation.y += sin(c.phase) * (0.45 if is_boss else 0.8) * delta
 		c.node.look_at(target, Vector3.UP)
 		c.node.rotate_object_local(Vector3.UP, PI)
-		if c.node.translation.distance_to(target) < 1.3:
-			farm_hp = max(0, farm_hp - 10)
-			c.node.queue_free()
-			crows.remove(i)
+		var hit_dist = 2.4 if is_boss else 1.3
+		if c.node.translation.distance_to(target) < hit_dist:
+			if is_boss:
+				farm_hp = max(0, farm_hp - 25)
+				c.node.translation = Vector3(rand_range(-12.0, 12.0), 5.2, -16.0)
+			else:
+				farm_hp = max(0, farm_hp - 10)
+				c.node.queue_free()
+				crows.remove(i)
 			if farm_hp <= 0:
 				_set_state("GAMEOVER")
 
-	lbl_phase.text = ("MALAM (Aman): %d dtk" if is_night else "SIANG (Gagak): %d dtk") % int(ceil(phase_timer))
+	var day_txt = ("Hari %d (Endless)" % day_num) if is_endless_mode else ("Hari %d/%d" % [day_num, MAX_DAYS])
+	lbl_phase.text = ("%s | MALAM: %d dtk" if is_night else "%s | SIANG: %d dtk") % [day_txt, int(ceil(phase_timer))]
 	lbl_status.text = "HP Kebun: %d/%d | Koin: %d | Skor: %d" % [farm_hp, max_farm_hp, coins, score]
 	lbl_wave.text = "Wave: %d (%d/%d) | Panen: %d" % [wave_num, crows_killed_in_wave, crows_per_wave, crops_sold]
-	lbl_ammo.text = "Peluru: RELOAD..." if is_reloading else "Peluru: %d/%d" % [ammo, max_ammo]
+	lbl_ammo.text = "Peluru: RELOAD..." if is_reloading else "Peluru: %d/%d (DMG %d)" % [ammo, max_ammo, gun_damage]
