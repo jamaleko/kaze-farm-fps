@@ -57,14 +57,21 @@ jobs:
           unzip -q ~/.local/share/godot/templates/3.5.3.stable/android_source.zip -d android/build
           touch android/build/.gdignore
 
+          # Pastikan properti custom_build Godot 3.5.3 aktif di export_presets.cfg
+          python3 - << 'EOF'
+          with open("export_presets.cfg", "r") as f:
+              cfg = f.read()
+          cfg = cfg.replace("custom_template/use_custom_build=true", "custom_build/use_custom_build=true")
+          if "custom_build/use_custom_build=true" not in cfg:
+              cfg = cfg.replace("[preset.0.options]\n", "[preset.0.options]\n\ncustom_build/use_custom_build=true\n")
+          with open("export_presets.cfg", "w") as f:
+              f.write(cfg)
+          EOF
+
           mkdir -p android/build/assets
           if [ -f ad_banner.html ]; then
             cp ad_banner.html android/build/assets/ad_banner.html
           fi
-
-          # Cari nama Activity utama dari AndroidManifest.xml
-          MAIN_ACT=$(grep -B 5 "android.intent.category.LAUNCHER" android/build/AndroidManifest.xml | grep "android:name" | sed -E 's/.*android:name="([^"]+)".*/\1/' | head -n 1)
-          echo "Detected Launcher Activity: ${MAIN_ACT}"
 
           cat << 'EOF' > android/build/src/com/godot/game/GodotApp.java
           package com.godot.game;
