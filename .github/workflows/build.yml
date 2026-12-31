@@ -16,26 +16,10 @@ jobs:
           distribution: 'temurin'
           java-version: '11'
 
-      - name: Generate Icon & WAV Audio
+      - name: Generate WAV Audio
         run: |
           python3 - << 'EOF'
-          import zlib, struct, wave, math, random
-
-          w, h = 128, 128
-          raw = bytearray()
-          for y in range(h):
-              raw.append(0)
-              for x in range(w):
-                  if 30 < x < 98 and 30 < y < 98:
-                      raw.extend([230, 110, 30, 255])
-                  else:
-                      raw.extend([65, 165, 65, 255])
-          def png_chunk(tag, data):
-              return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-          ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-          png = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", zlib.compress(bytes(raw))) + png_chunk(b"IEND", b"")
-          with open("icon.png", "wb") as f:
-              f.write(png)
+          import struct, wave, math, random
 
           def save_wav(filename, samples):
               with wave.open(filename, "w") as wf:
