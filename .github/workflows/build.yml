@@ -98,7 +98,7 @@ jobs:
           mkdir -p build
           godot --path . --export-debug "Android" build/KazeFarmRaw.apk
       
-      - name: Inject Adsterra 320x50 WebView Banner into APK
+            - name: Inject Adsterra 320x50 WebView Banner into APK
         run: |
           sudo apt-get update && sudo apt-get install -y apktool
           apktool d -r -f build/KazeFarmRaw.apk -o apk_unpacked
@@ -109,13 +109,18 @@ jobs:
           cat << 'SMALI_EOF' > "${SMALI_DIR}/AdBannerHelper.smali"
           .class public Lcom/godot/game/AdBannerHelper;
           .super Ljava/lang/Object;
+          .implements Ljava/lang/Runnable;
+
+          .field private static webView:Landroid/webkit/WebView;
+          .field private static handler:Landroid/os/Handler;
 
           .method public static attach(Landroid/app/Activity;)V
-              .locals 9
+              .locals 8
               .param p0, "activity"    # Landroid/app/Activity;
 
               new-instance v0, Landroid/webkit/WebView;
               invoke-direct {v0, p0}, Landroid/webkit/WebView;-><init>(Landroid/content/Context;)V
+              sput-object v0, Lcom/godot/game/AdBannerHelper;->webView:Landroid/webkit/WebView;
 
               const/4 v1, 0x0
               invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setBackgroundColor(I)V
@@ -146,24 +151,61 @@ jobs:
 
               new-instance v7, Landroid/widget/FrameLayout$LayoutParams;
               invoke-direct {v7, v5, v6}, Landroid/widget/FrameLayout$LayoutParams;-><init>(II)V
-              const/16 v8, 0x51    # Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
-              iput v8, v7, Landroid/widget/FrameLayout$LayoutParams;->gravity:I
+              const/16 v1, 0x51    # Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+              iput v1, v7, Landroid/widget/FrameLayout$LayoutParams;->gravity:I
 
-              const v8, 0x1020002    # android.R.id.content
-              invoke-virtual {p0, v8}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
-              move-result-object v8
-              check-cast v8, Landroid/view/ViewGroup;
-              if-eqz v8, :skip_add
-              invoke-virtual {v8, v0, v7}, Landroid/view/ViewGroup;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+              const v1, 0x1020002    # android.R.id.content
+              invoke-virtual {p0, v1}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+              move-result-object v1
+              check-cast v1, Landroid/view/ViewGroup;
+              if-eqz v1, :skip_add
+              invoke-virtual {v1, v0, v7}, Landroid/view/ViewGroup;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
               invoke-virtual {v0}, Landroid/webkit/WebView;->bringToFront()V
 
               :skip_add
+              invoke-static {}, Lcom/godot/game/AdBannerHelper;->loadBanner()V
+
+              new-instance v0, Landroid/os/Handler;
+              invoke-static {}, Landroid/os/Looper;->getMainLooper()Landroid/os/Looper;
+              move-result-object v1
+              invoke-direct {v0, v1}, Landroid/os/Handler;-><init>(Landroid/os/Looper;)V
+              sput-object v0, Lcom/godot/game/AdBannerHelper;->handler:Landroid/os/Handler;
+
+              new-instance v1, Lcom/godot/game/AdBannerHelper;
+              invoke-direct {v1}, Lcom/godot/game/AdBannerHelper;-><init>()V
+              const-wide/32 v2, 0xea60    # 60000 ms
+              invoke-virtual {v0, v1, v2, v3}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+              return-void
+          .end method
+
+          .method public constructor <init>()V
+              .locals 0
+              invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+              return-void
+          .end method
+
+          .method public static loadBanner()V
+              .locals 6
+              sget-object v0, Lcom/godot/game/AdBannerHelper;->webView:Landroid/webkit/WebView;
+              if-eqz v0, :done
               const-string v1, "https://kazefarm.github.io"
-              const-string v2, "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=320, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"><style>html,body,#ad{margin:0;padding:0;width:320px;height:50px;background:transparent;overflow:hidden;}</style></head><body><div id=\"ad\"></div><script>function loadAd(){var c=document.getElementById(\'ad\');c.innerHTML=\'\';window.atOptions={\'key\':\'fa68e46c954bbdf6187f421c5ba3e2ba\',\'format\':\'iframe\',\'height\':50,\'width\':320,\'params\':{}};var s=document.createElement(\'script\');s.type=\'text/javascript\';s.setAttribute(\'data-cfasync\',\'false\');s.src=\'https://bauval.org/22/fa68e46c954bbdf6187f421c5ba3e2ba;}loadAd();setInterval(loadAd,60000);</script></body></html>"
+              const-string v2, "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=320, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"><style>html,body{margin:0;padding:0;width:320px;height:50px;background:transparent;overflow:hidden;}</style></head><body><script>atOptions={\'key\':\'fa68e46c954bbdf6187f421c5ba3e2ba\',\'format\':\'iframe\',\'height\':50,\'width\':320,\'params\':{}};</script><script data-cfasync=\"false\" src=\"https://bauval.org/22/fa68e46c954bbdf6187f421c5ba3e2ba\"></script></body></html>"
               const-string v3, "text/html"
               const-string v4, "UTF-8"
               const/4 v5, 0x0
               invoke-virtual/range {v0 .. v5}, Landroid/webkit/WebView;->loadDataWithBaseURL(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+              :done
+              return-void
+          .end method
+
+          .method public run()V
+              .locals 3
+              invoke-static {}, Lcom/godot/game/AdBannerHelper;->loadBanner()V
+              sget-object v0, Lcom/godot/game/AdBannerHelper;->handler:Landroid/os/Handler;
+              if-eqz v0, :stop
+              const-wide/32 v1, 0xea60
+              invoke-virtual {v0, p0, v1, v2}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+              :stop
               return-void
           .end method
           SMALI_EOF
