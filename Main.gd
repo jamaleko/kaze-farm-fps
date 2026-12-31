@@ -110,6 +110,15 @@ var lbl_gun: Label
 var lbl_airstrike: Label
 var lbl_victory_stats: Label
 var joy_knob_rect: ColorRect
+var cross_rect: ColorRect
+
+var btn_panels = []
+var bg_title: ColorRect
+var bg_pause: ColorRect
+var bg_victory: ColorRect
+var title_widgets = []
+var pause_widgets = []
+var victory_widgets = []
 
 var rect_shoot = Rect2(705, 330, 130, 80)
 var rect_action = Rect2(705, 242, 130, 75)
@@ -156,6 +165,8 @@ func _ready():
 		barn_secret_unlocked = false
 	_sync_barn_secret_state()
 	_apply_phase_visuals()
+	_layout_ui()
+	get_tree().get_root().connect("size_changed", self, "_layout_ui")
 	_set_state("TITLE")
 
 func _notification(what):
@@ -429,6 +440,7 @@ func _make_noise_tex(base_col: Color, var_amt: float) -> ImageTexture:
 	var tex = ImageTexture.new()
 	tex.create_from_image(img, Texture.FLAG_REPEAT)
 	return tex
+
 func _decorate_inside_fence():
 	var grass_tuft_cols = [Color(0.18, 0.56, 0.18), Color(0.32, 0.74, 0.24), Color(0.24, 0.64, 0.20)]
 	var flower_cols = [Color(1.0, 0.85, 0.15), Color(0.95, 0.30, 0.25), Color(1.0, 1.0, 0.95)]
@@ -572,7 +584,6 @@ func _setup_world():
 	root_node.add_child(aim_marker)
 	_decorate_inside_fence()
 
-	# Kubah Energi Perisai Kebun 3D (aktif saat siang jika buff_shield_lv > 0)
 	shield_dome = MeshInstance.new()
 	var s_mesh = SphereMesh.new()
 	s_mesh.radius = 8.2
@@ -731,6 +742,8 @@ func _make_touch_box(parent, r: Rect2, col: Color, txt: String) -> Label:
 	lbl.clip_text = true
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(lbl)
+
+	btn_panels.append({"panel": panel, "lbl": lbl})
 	return lbl
 
 func _setup_hud():
@@ -760,16 +773,16 @@ func _setup_hud():
 	hud_layer.add_child(lbl_phase)
 
 	lbl_hint = Label.new()
-	lbl_hint.rect_position = Vector2(187, 442)
+	lbl_hint.rect_position = Vector2(187, 398)
 	lbl_hint.rect_size = Vector2(480, 26)
 	lbl_hint.align = Label.ALIGN_CENTER
 	hud_layer.add_child(lbl_hint)
 
-	var cross = ColorRect.new()
-	cross.rect_size = Vector2(6, 6)
-	cross.rect_position = Vector2(424, 237)
-	cross.color = Color(1, 1, 0.2, 0.95)
-	hud_layer.add_child(cross)
+	cross_rect = ColorRect.new()
+	cross_rect.rect_size = Vector2(6, 6)
+	cross_rect.rect_position = Vector2(424, 237)
+	cross_rect.color = Color(1, 1, 0.2, 0.95)
+	hud_layer.add_child(cross_rect)
 
 	var joy_bg = ColorRect.new()
 	joy_bg.rect_size = Vector2(116, 116)
@@ -796,126 +809,190 @@ func _setup_title_menu():
 	title_layer = CanvasLayer.new()
 	root_node.add_child(title_layer)
 
-	var bg = ColorRect.new()
-	bg.rect_size = Vector2(854, 480)
-	bg.color = Color(0.08, 0.14, 0.20, 0.75)
-	title_layer.add_child(bg)
+	bg_title = ColorRect.new()
+	bg_title.rect_size = Vector2(854, 480)
+	bg_title.color = Color(0.08, 0.14, 0.20, 0.75)
+	title_layer.add_child(bg_title)
 
 	var ttl = Label.new()
 	ttl.text = "KAZE FARM: CROW SIEGE"
-	ttl.rect_position = Vector2(227, 90)
+	ttl.rect_position = Vector2(227, 80)
 	ttl.rect_size = Vector2(400, 40)
 	ttl.align = Label.ALIGN_CENTER
 	title_layer.add_child(ttl)
+	title_widgets.append(ttl)
 
 	var sub = Label.new()
 	sub.text = "Bertahan 10 Hari & Kalahkan Raja Gagak untuk Tamat!"
-	sub.rect_position = Vector2(177, 132)
+	sub.rect_position = Vector2(177, 122)
 	sub.rect_size = Vector2(500, 28)
 	sub.align = Label.ALIGN_CENTER
 	title_layer.add_child(sub)
+	title_widgets.append(sub)
 
 	var btn_start = Button.new()
 	btn_start.text = "MULAI GAME"
-	btn_start.rect_position = Vector2(317, 185)
-	btn_start.rect_size = Vector2(220, 48)
+	btn_start.rect_position = Vector2(317, 175)
+	btn_start.rect_size = Vector2(220, 46)
 	btn_start.connect("pressed", self, "_on_start_game")
 	title_layer.add_child(btn_start)
+	title_widgets.append(btn_start)
 
 	var btn_reset = Button.new()
 	btn_reset.text = "RESET DATA SAVE"
-	btn_reset.rect_position = Vector2(317, 250)
-	btn_reset.rect_size = Vector2(220, 46)
+	btn_reset.rect_position = Vector2(317, 236)
+	btn_reset.rect_size = Vector2(220, 44)
 	btn_reset.connect("pressed", self, "_reset_save_data")
 	title_layer.add_child(btn_reset)
+	title_widgets.append(btn_reset)
 
 	var btn_exit = Button.new()
 	btn_exit.text = "KELUAR GAME"
-	btn_exit.rect_position = Vector2(317, 312)
-	btn_exit.rect_size = Vector2(220, 48)
+	btn_exit.rect_position = Vector2(317, 295)
+	btn_exit.rect_size = Vector2(220, 46)
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	title_layer.add_child(btn_exit)
+	title_widgets.append(btn_exit)
 
 func _setup_pause_menu():
 	pause_layer = CanvasLayer.new()
 	root_node.add_child(pause_layer)
 
-	var bg = ColorRect.new()
-	bg.rect_size = Vector2(854, 480)
-	bg.color = Color(0.05, 0.08, 0.12, 0.80)
-	pause_layer.add_child(bg)
+	bg_pause = ColorRect.new()
+	bg_pause.rect_size = Vector2(854, 480)
+	bg_pause.color = Color(0.05, 0.08, 0.12, 0.80)
+	pause_layer.add_child(bg_pause)
 
 	var ttl = Label.new()
 	ttl.text = "GAME DIJEDA (DATA TERSIMPAN)"
-	ttl.rect_position = Vector2(257, 100)
+	ttl.rect_position = Vector2(257, 90)
 	ttl.rect_size = Vector2(340, 40)
 	ttl.align = Label.ALIGN_CENTER
 	pause_layer.add_child(ttl)
+	pause_widgets.append(ttl)
 
 	var btn_resume = Button.new()
 	btn_resume.text = "LANJUTKAN"
-	btn_resume.rect_position = Vector2(317, 160)
-	btn_resume.rect_size = Vector2(220, 48)
+	btn_resume.rect_position = Vector2(317, 150)
+	btn_resume.rect_size = Vector2(220, 46)
 	btn_resume.connect("pressed", self, "_on_resume_game")
 	pause_layer.add_child(btn_resume)
+	pause_widgets.append(btn_resume)
 
 	var btn_menu = Button.new()
 	btn_menu.text = "MENU UTAMA"
-	btn_menu.rect_position = Vector2(317, 225)
-	btn_menu.rect_size = Vector2(220, 48)
+	btn_menu.rect_position = Vector2(317, 212)
+	btn_menu.rect_size = Vector2(220, 46)
 	btn_menu.connect("pressed", self, "_on_back_to_title")
 	pause_layer.add_child(btn_menu)
+	pause_widgets.append(btn_menu)
 
 	var btn_exit = Button.new()
 	btn_exit.text = "KELUAR GAME"
-	btn_exit.rect_position = Vector2(317, 290)
-	btn_exit.rect_size = Vector2(220, 48)
+	btn_exit.rect_position = Vector2(317, 274)
+	btn_exit.rect_size = Vector2(220, 46)
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	pause_layer.add_child(btn_exit)
+	pause_widgets.append(btn_exit)
 
 func _setup_victory_menu():
 	victory_layer = CanvasLayer.new()
 	root_node.add_child(victory_layer)
 
-	var bg = ColorRect.new()
-	bg.rect_size = Vector2(854, 480)
-	bg.color = Color(0.06, 0.16, 0.10, 0.88)
-	victory_layer.add_child(bg)
+	bg_victory = ColorRect.new()
+	bg_victory.rect_size = Vector2(854, 480)
+	bg_victory.color = Color(0.06, 0.16, 0.10, 0.88)
+	victory_layer.add_child(bg_victory)
 
 	var ttl = Label.new()
 	ttl.text = "SELAMAT! GAME TAMAT (10 HARI SELESAI)"
-	ttl.rect_position = Vector2(177, 75)
+	ttl.rect_position = Vector2(177, 65)
 	ttl.rect_size = Vector2(500, 36)
 	ttl.align = Label.ALIGN_CENTER
 	victory_layer.add_child(ttl)
+	victory_widgets.append(ttl)
 
 	lbl_victory_stats = Label.new()
 	lbl_victory_stats.text = "Raja Gagak Berhasil Dikalahkan!"
-	lbl_victory_stats.rect_position = Vector2(177, 120)
-	lbl_victory_stats.rect_size = Vector2(500, 75)
+	lbl_victory_stats.rect_position = Vector2(177, 108)
+	lbl_victory_stats.rect_size = Vector2(500, 72)
 	lbl_victory_stats.align = Label.ALIGN_CENTER
 	victory_layer.add_child(lbl_victory_stats)
+	victory_widgets.append(lbl_victory_stats)
 
 	var btn_endless = Button.new()
 	btn_endless.text = "LANJUT ENDLESS MODE (HARI 11+)"
-	btn_endless.rect_position = Vector2(287, 215)
-	btn_endless.rect_size = Vector2(280, 48)
+	btn_endless.rect_position = Vector2(287, 195)
+	btn_endless.rect_size = Vector2(280, 46)
 	btn_endless.connect("pressed", self, "_on_continue_endless")
 	victory_layer.add_child(btn_endless)
+	victory_widgets.append(btn_endless)
 
 	var btn_new = Button.new()
 	btn_new.text = "MAIN BARU (RESET HARI 1)"
-	btn_new.rect_position = Vector2(287, 278)
-	btn_new.rect_size = Vector2(280, 48)
+	btn_new.rect_position = Vector2(287, 255)
+	btn_new.rect_size = Vector2(280, 46)
 	btn_new.connect("pressed", self, "_reset_save_data")
 	victory_layer.add_child(btn_new)
+	victory_widgets.append(btn_new)
 
 	var btn_exit = Button.new()
 	btn_exit.text = "KELUAR GAME"
-	btn_exit.rect_position = Vector2(287, 341)
-	btn_exit.rect_size = Vector2(280, 46)
+	btn_exit.rect_position = Vector2(287, 315)
+	btn_exit.rect_size = Vector2(280, 44)
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	victory_layer.add_child(btn_exit)
+	victory_widgets.append(btn_exit)
+func _layout_ui():
+	var vp = get_viewport().size
+	var w = max(854.0, vp.x)
+	var h = max(480.0, vp.y)
+	var dx = w - 854.0
+
+	if bg_title:
+		bg_title.rect_size = Vector2(w, h)
+	if bg_pause:
+		bg_pause.rect_size = Vector2(w, h)
+	if bg_victory:
+		bg_victory.rect_size = Vector2(w, h)
+
+	for item in title_widgets:
+		item.rect_position.x = (w - item.rect_size.x) * 0.5
+	for item in pause_widgets:
+		item.rect_position.x = (w - item.rect_size.x) * 0.5
+	for item in victory_widgets:
+		item.rect_position.x = (w - item.rect_size.x) * 0.5
+
+	if cross_rect:
+		cross_rect.rect_position = Vector2(w * 0.5 - 3.0, h * 0.5 - 3.0)
+	if lbl_phase:
+		lbl_phase.rect_position.x = (w - lbl_phase.rect_size.x) * 0.5
+	if lbl_hint:
+		lbl_hint.rect_position.x = (w - lbl_hint.rect_size.x) * 0.5
+
+	rect_shoot.position.x = 705.0 + dx
+	rect_action.position.x = 705.0 + dx
+	rect_reload.position.x = 598.0 + dx
+	rect_airstrike.position.x = 598.0 + dx
+	rect_seed.position.x = 702.0 + dx
+	rect_upgrade.position.x = 702.0 + dx
+	rect_turret.position.x = 702.0 + dx
+	rect_gun.position.x = 702.0 + dx
+
+	var new_x = [
+		rect_shoot.position.x,
+		rect_action.position.x,
+		rect_reload.position.x,
+		rect_airstrike.position.x,
+		rect_seed.position.x,
+		rect_upgrade.position.x,
+		rect_turret.position.x,
+		rect_gun.position.x
+	]
+	for i in range(min(btn_panels.size(), new_x.size())):
+		btn_panels[i].panel.rect_position.x = new_x[i]
+		btn_panels[i].lbl.rect_position.x = new_x[i]
+
 func _on_start_game():
 	_set_state("PLAYING")
 
@@ -983,10 +1060,11 @@ func _input(event):
 					_on_buy_gun()
 				return
 
-			if p.x < 250 and joy_touch_idx == -1:
+			var split_x = max(250.0, get_viewport().size.x * 0.32)
+			if p.x < split_x and joy_touch_idx == -1:
 				joy_touch_idx = event.index
 				_update_joystick(p)
-			elif p.x >= 250 and look_touch_idx == -1:
+			elif p.x >= split_x and look_touch_idx == -1:
 				look_touch_idx = event.index
 		else:
 			if event.index == joy_touch_idx:
@@ -1175,6 +1253,7 @@ func _on_use_airstrike():
 	for i in range(crows.size() - 1, -1, -1):
 		_damage_crow(i, 20)
 	_save_game()
+
 func _spawn_blast_vfx(pos: Vector3, col: Color, max_rad = 1.6, dur = 0.45):
 	var mi = MeshInstance.new()
 	var sm = SphereMesh.new()
@@ -1196,7 +1275,6 @@ func _start_reload():
 	is_reloading = true
 	reload_timer = 1.15
 	sfx_plant.play()
-
 func _spawn_crow_feathers(pos: Vector3, is_boss = false):
 	var count = 16 if is_boss else 7
 	for s in range(count):
@@ -1360,6 +1438,7 @@ func _on_shoot():
 
 	if ammo == 0:
 		_start_reload()
+
 func _get_aimed_plot():
 	var ray_orig = cam.global_transform.origin
 	var ray_dir = -cam.global_transform.basis.z
@@ -1398,7 +1477,6 @@ func _is_near_mystery_box() -> bool:
 		return false
 	var ray_dir = -cam.global_transform.basis.z
 	return to_box.normalized().dot(ray_dir) > 0.72
-
 func _on_farm_action():
 	if game_state != "PLAYING" or action_cooldown > 0.0:
 		return
@@ -1541,6 +1619,7 @@ func _update_turrets(delta):
 			_spawn_blast_vfx(crows[0].node.global_transform.origin, Color(0.20, 0.78, 1.0), 0.9, 0.28)
 		sfx_shoot.play()
 		_damage_crow(0, 1)
+
 func _process(delta):
 	for cld in clouds:
 		cld.node.translation.x += cld.speed * delta
