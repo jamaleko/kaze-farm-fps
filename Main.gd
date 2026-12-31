@@ -1,6 +1,6 @@
 extends Spatial
 
-const DEV_START_DAY_5 = true
+const DEV_START_DAY_5 = false
 
 var root_node: Spatial
 var player: Spatial
@@ -1680,11 +1680,9 @@ func _process(delta):
 		flash_timer -= delta
 		if flash_timer <= 0.0:
 			muzzle_flash.visible = false
-	elif not is_night and buff_fire_lv > 0:
-		muzzle_flash.visible = true
-		muzzle_flash.scale = Vector3(0.55, 0.55, 0.55)
-	else:
-		muzzle_flash.scale = Vector3.ONE
+
+	var fire_gun_on = (not is_night and buff_fire_lv > 0)
+	_tint_crow(gun_holder, Color(1.0, 0.38, 0.08) if fire_gun_on else Color(1.0, 1.0, 1.0), 0.85 if fire_gun_on else 0.0)
 
 	if shield_dome:
 		var shield_on = (not is_night and buff_shield_lv > 0)
