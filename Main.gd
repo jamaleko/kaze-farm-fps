@@ -943,10 +943,11 @@ func _setup_victory_menu():
 	btn_exit.connect("pressed", self, "_on_quit_game")
 	victory_layer.add_child(btn_exit)
 	victory_widgets.append(btn_exit)
+	
 func _layout_ui():
 	var vp = get_viewport().size
-	var w = max(854.0, vp.x)
-	var h = max(480.0, vp.y)
+	var h = 480.0
+	var w = max(854.0, h * (vp.x / max(1.0, vp.y)))
 	var dx = w - 854.0
 
 	if bg_title:
@@ -992,6 +993,7 @@ func _layout_ui():
 	for i in range(min(btn_panels.size(), new_x.size())):
 		btn_panels[i].panel.rect_position.x = new_x[i]
 		btn_panels[i].lbl.rect_position.x = new_x[i]
+
 
 func _on_start_game():
 	_set_state("PLAYING")
