@@ -51,166 +51,14 @@ jobs:
           unzip -q "${TPL_ZIP}"
           mv templates/* ~/.local/share/godot/templates/3.5.3.stable/
 
-      - name: Setup Custom Android Build & Adsterra 320x50 WebView
-        run: |
-          mkdir -p android/build
-          unzip -q ~/.local/share/godot/templates/3.5.3.stable/android_source.zip -d android/build
-          echo "3.5.3.stable" > android/.build_version
-          touch android/build/.gdignore
-
-          cat << 'JAVA_EOF' > android/build/src/com/godot/game/GodotApp.java
-          package com.godot.game;
-
-          import org.godotengine.godot.Godot;
-          import android.content.Intent;
-          import android.graphics.Color;
-          import android.net.Uri;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.util.TypedValue;
-          import android.view.Gravity;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import android.webkit.WebResourceRequest;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import android.widget.FrameLayout;
-
-          public class GodotApp extends Godot {
-              private static final String BASE_URL = "https://" + "kazefarm.github.io";
-              private WebView adView;
-              private final Handler adHandler = new Handler(Looper.getMainLooper());
-              private final long REFRESH_INTERVAL = 60000L;
-
-              private final Runnable refreshRunnable = new Runnable() {
-                  @Override
-                  public void run() {
-                      if (adView != null && adView.getVisibility() == View.VISIBLE) {
-                          loadAdsterraBanner();
-                          adHandler.postDelayed(this, REFRESH_INTERVAL);
-                      }
-                  }
-              };
-
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-
-                  getWindow().getDecorView().post(new Runnable() {
-                      @Override
-                      public void run() {
-                          initBannerOverlay();
-                      }
-                  });
-              }
-
-              private void initBannerOverlay() {
-                  if (adView != null) return;
-
-                  adView = new WebView(this);
-                  adView.setBackgroundColor(Color.TRANSPARENT);
-                  adView.setVerticalScrollBarEnabled(false);
-                  adView.setHorizontalScrollBarEnabled(false);
-                  adView.setFocusable(false);
-                  adView.setFocusableInTouchMode(false);
-
-                  WebSettings ws = adView.getSettings();
-                  ws.setJavaScriptEnabled(true);
-                  ws.setDomStorageEnabled(true);
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                      ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-                  }
-
-                  adView.setWebViewClient(new WebViewClient() {
-                      @Override
-                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                              return openExternal(request.getUrl().toString());
-                          }
-                          return false;
-                      }
-
-                      @Override
-                      public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                          return openExternal(url);
-                      }
-
-                      private boolean openExternal(String url) {
-                          if (url != null && (url.startsWith("http://") || url.startsWith("https://"))
-                                  && !url.startsWith(BASE_URL)) {
-                              try {
-                                  startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                              } catch (Exception ignored) {}
-                              return true;
-                          }
-                          return false;
-                      }
-                  });
-
-                  int wPx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 320, getResources().getDisplayMetrics());
-                  int hPx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 50, getResources().getDisplayMetrics());
-                  FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(wPx, hPx);
-                  params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-
-                  ViewGroup content = findViewById(android.R.id.content);
-                  if (content != null) {
-                      content.addView(adView, params);
-                      adView.bringToFront();
-                  }
-
-                  loadAdsterraBanner();
-                  adHandler.postDelayed(refreshRunnable, REFRESH_INTERVAL);
-              }
-
-              private void loadAdsterraBanner() {
-                  if (adView == null) return;
-                  String adHtml = "<!DOCTYPE html><html><head>"
-                      + "<meta name=\"viewport\" content=\"width=320, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\">"
-                      + "<style>html,body{margin:0;padding:0;width:320px;height:50px;background:transparent;overflow:hidden;display:flex;justify-content:center;align-items:center;}</style>"
-                      + "</head><body>"
-                      + "<script>atOptions={'key':'fa68e46c954bbdf6187f421c5ba3e2ba','format':'iframe','height':50,'width':320,'params':{}};</script>"
-                      + "<script data-cfasync=\"false\" src=\"https://bauval.org\"></script>"
-                      + "</body></html>";
-                  adView.loadDataWithBaseURL(BASE_URL, adHtml, "text/html", "UTF-8", null);
-              }
-
-              @Override
-              public void onResume() {
-                  super.onResume();
-                  if (adView != null) {
-                      adView.bringToFront();
-                  }
-                  adHandler.removeCallbacks(refreshRunnable);
-                  adHandler.postDelayed(refreshRunnable, REFRESH_INTERVAL);
-              }
-
-              @Override
-              public void onPause() {
-                  super.onPause();
-                  adHandler.removeCallbacks(refreshRunnable);
-              }
-
-              @Override
-              public void onDestroy() {
-                  adHandler.removeCallbacks(refreshRunnable);
-                  if (adView != null) {
-                      adView.destroy();
-                  }
-                  super.onDestroy();
-              }
-          }
-          JAVA_EOF
-
-      - name: Setup Android SDK & Keystore
+      - name: Setup Keystore & Godot Editor Settings
         run: |
           mkdir -p ~/.android ~/.config/godot
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore ~/.android/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999
 
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-33" "build-tools;32.0.0"
+          if [ -f export_presets.cfg ]; then
+            sed -i 's/gradle_build\/use_gradle_build=true/gradle_build\/use_gradle_build=false/g' export_presets.cfg
+          fi
 
           cat << 'SETTINGS_EOF' > ~/.config/godot/editor_settings-3.tres
           [gd_resource type="EditorSettings" format=2]
@@ -245,14 +93,103 @@ jobs:
           print("Cek sintaks Main.gd bersih (0 error).")
           PY_EOF
 
-      - name: Export Custom Android APK
+      - name: Export Standard Android APK
         run: |
           mkdir -p build
-          godot --verbose --path . --export-debug "Android" build/KazeFarmFPS.apk
+          godot --path . --export-debug "Android" build/KazeFarmRaw.apk
+      - name: Inject Adsterra 320x50 WebView Banner into APK
+        run: |
+          curl -fSL "https://github.com" -o apktool.jar
+          java -jar apktool.jar d -f build/KazeFarmRaw.apk -o apk_unpacked
+
+          SMALI_DIR=$(find apk_unpacked -type d -path "*/com/godot/game" | head -n 1)
+          mkdir -p "${SMALI_DIR}"
+
+          cat << 'SMALI_EOF' > "${SMALI_DIR}/AdBannerHelper.smali"
+          .class public Lcom/godot/game/AdBannerHelper;
+          .super Ljava/lang/Object;
+
+          .method public static attach(Landroid/app/Activity;)V
+              .locals 9
+              .param p0, "activity"    # Landroid/app/Activity;
+
+              new-instance v0, Landroid/webkit/WebView;
+              invoke-direct {v0, p0}, Landroid/webkit/WebView;-><init>(Landroid/content/Context;)V
+
+              const/4 v1, 0x0
+              invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setBackgroundColor(I)V
+              invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setVerticalScrollBarEnabled(Z)V
+              invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setHorizontalScrollBarEnabled(Z)V
+              invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setFocusable(Z)V
+
+              invoke-virtual {v0}, Landroid/webkit/WebView;->getSettings()Landroid/webkit/WebSettings;
+              move-result-object v2
+              const/4 v3, 0x1
+              invoke-virtual {v2, v3}, Landroid/webkit/WebSettings;->setJavaScriptEnabled(Z)V
+              invoke-virtual {v2, v3}, Landroid/webkit/WebSettings;->setDomStorageEnabled(Z)V
+
+              invoke-virtual {p0}, Landroid/app/Activity;->getResources()Landroid/content/res/Resources;
+              move-result-object v4
+              invoke-virtual {v4}, Landroid/content/res/Resources;->getDisplayMetrics()Landroid/util/DisplayMetrics;
+              move-result-object v4
+
+              const/high16 v5, 0x43a00000    # 320.0f
+              invoke-static {v3, v5, v4}, Landroid/util/TypedValue;->applyDimension(IFLandroid/util/DisplayMetrics;)F
+              move-result v5
+              float-to-int v5, v5
+
+              const/high16 v6, 0x42480000    # 50.0f
+              invoke-static {v3, v6, v4}, Landroid/util/TypedValue;->applyDimension(IFLandroid/util/DisplayMetrics;)F
+              move-result v6
+              float-to-int v6, v6
+
+              new-instance v7, Landroid/widget/FrameLayout$LayoutParams;
+              invoke-direct {v7, v5, v6}, Landroid/widget/FrameLayout$LayoutParams;-><init>(II)V
+              const/16 v8, 0x51    # Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+              iput v8, v7, Landroid/widget/FrameLayout$LayoutParams;->gravity:I
+
+              const v8, 0x1020002    # android.R.id.content
+              invoke-virtual {p0, v8}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+              move-result-object v8
+              check-cast v8, Landroid/view/ViewGroup;
+              if-eqz v8, :skip_add
+              invoke-virtual {v8, v0, v7}, Landroid/view/ViewGroup;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+              invoke-virtual {v0}, Landroid/webkit/WebView;->bringToFront()V
+
+              :skip_add
+              const-string v1, "https://github.io"
+              const-string v2, "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=320, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"><style>html,body{margin:0;padding:0;width:320px;height:50px;background:transparent;overflow:hidden;}</style></head><body><script>atOptions={\'key\':\'fa68e46c954bbdf6187f421c5ba3e2ba\',\'format\':\'iframe\',\'height\':50,\'width\':320,\'params\':{}};</script><script data-cfasync=\"false\" src=\"https://bauval.org/22/fa68e46c954bbdf6187f421c5ba3e2ba\"></script></body></html>"
+              const-string v3, "text/html"
+              const-string v4, "UTF-8"
+              const/4 v5, 0x0
+              invoke-virtual/range {v0 .. v5}, Landroid/webkit/WebView;->loadDataWithBaseURL(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+              return-void
+          .end method
+          SMALI_EOF
+
+          python3 - << 'PATCH_PY'
+          import glob, re
+
+          files = glob.glob("apk_unpacked/**/GodotApp.smali", recursive=True)
+          for path in files:
+              with open(path, "r") as f:
+                  txt = f.read()
+              pattern = r"(\.method public onCreate\(Landroid/os/Bundle;\)V[\s\S]*?invoke-super \{p0, p1\}, Lorg/godotengine/godot/FullScreenGodotApp;->onCreate\(Landroid/os/Bundle;\)V)"
+              replacement = r"\1\n    invoke-static {p0}, Lcom/godot/game/AdBannerHelper;->attach(Landroid/app/Activity;)V"
+              new_txt, count = re.subn(pattern, replacement, txt, count=1)
+              if count > 0:
+                  with open(path, "w") as f:
+                      f.write(new_txt)
+                  print("Patched:", path)
+          PATCH_PY
+
+          java -jar apktool.jar b apk_unpacked -o build/KazeFarmUnsigned.apk
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)
+          "${BUILD_TOOLS}/zipalign" -p -f 4 build/KazeFarmUnsigned.apk build/KazeFarmAligned.apk
+          "${BUILD_TOOLS}/apksigner" sign --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out build/KazeFarmFPS.apk build/KazeFarmAligned.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: KazeFarmFPS-APK
           path: build/KazeFarmFPS.apk
-
